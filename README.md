@@ -2,7 +2,7 @@
 
 Windows 11 上的轻量桌面程序坞、状态栏和快捷控制中心。默认使用现有壁纸和液态玻璃，支持多屏与窗口预览。
 
-**当前版本为 0.3.0-preview.5。** 默认在每块屏幕上常显 Dock 和顶栏，Windows 会为它们留出空间。透明区域可直接操作原来的桌面与应用。默认保留系统任务栏，登录启动默认关闭。退出时右键 Dock 上的设置图标，选择「退出 Cove」。
+**当前版本为 0.3.0-preview.6。** 默认在每块屏幕上常显 Dock 和顶栏，Windows 会为它们留出空间。透明区域可直接操作原来的桌面与应用。默认保留系统任务栏，登录启动默认关闭。退出时右键 Dock 上的设置图标，选择「退出 Cove」。
 
 ## 快速体验
 
@@ -68,6 +68,6 @@ pwsh -NoProfile -File .\build.ps1 -Package
 
 交互参考 [macOS Dock 的应用菜单](https://support.apple.com/en-mt/guide/mac-help/mh35859/mac)、[Windows 快速设置与任务栏](https://support.microsoft.com/en-us/windows/experience/personalization/customize-the-taskbar-in-windows)和 [Windows 任务栏键盘操作](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows)。应用分组、图标和事件实现参考 [AppUserModelID](https://learn.microsoft.com/en-us/windows/win32/shell/appids)、[IShellItemImageFactory](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ishellitemimagefactory-getimage) 和 [SetWinEventHook](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwineventhook)。
 
-Windows 接口参考 Microsoft Learn 的 [PeekMessageW](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-peekmessagew)、[DwmFlush](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmflush)、[线程调度与 EcoQoS](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setthreadinformation)、[读取系统壁纸](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow)和[打开 Windows 设置](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings)。
+Windows 接口参考 Microsoft Learn 的 [DwmFlush](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmflush)、[线程调度与 EcoQoS](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setthreadinformation)、[读取系统壁纸](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow)和[打开 Windows 设置](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings)。
 
 桌面层和控制中心参考 Microsoft 的 [窗口显示控制](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindowasync)、[分层窗口与透明区域](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features#layered-windows)、[局部更新](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-updatelayeredwindowinfo)、[任务栏自动隐藏](https://learn.microsoft.com/en-us/windows/win32/shell/abm-setstate)、[DWM 窗口缩略图](https://learn.microsoft.com/en-us/windows/win32/dwm/thumbnail-ovw)、[显示器亮度](https://learn.microsoft.com/en-us/windows/win32/api/highlevelmonitorconfigurationapi/nf-highlevelmonitorconfigurationapi-getmonitorbrightness)和[媒体会话](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager)。交互参考 [Seelen UI 窗口预览](https://github.com/eythaann/Seelen-UI/releases/tag/v2.8.11)、[YASB 音量组件](https://github.com/amnweb/yasb/blob/v2.0.9/docs/widgets/%28Widget%29-Volume.md)与 [Atrium 的玻璃错位反馈](https://github.com/wynter-yaxley/atrium-desktop/issues/385)。蓝牙驱动电量键参考 [windows-taskbar-battery](https://github.com/renanleonel/windows-taskbar-battery)。

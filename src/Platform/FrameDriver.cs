@@ -3,52 +3,87 @@ using System.Runtime.InteropServices;
 
 namespace Cove;
 
-// WinForms waits on its native queue when we return from Idle. An active
-// transition owns the frame clock only until input arrives or motion settles.
+// One clock for all displays on the UI thread. Only the compositor wait runs
+// off-thread. Input can keep updating the next target while a frame is pending.
 internal sealed class FrameDriver(Func<bool> needsFrame, Action<float> draw) : IDisposable
 {
-    [DllImport("user32.dll", EntryPoint = "PeekMessageW")]
-    private static extern bool Peek(out NativeMessage message, nint handle, uint min, uint max, uint remove);
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeMessage
-    {
-        public nint Hwnd; public uint Id; public nuint W; public nint L;
-        public uint Time; public Point Position; public uint Private;
-    }
     [DllImport("dwmapi.dll")] private static extern int DwmFlush();
     [DllImport("kernel32.dll")] private static extern nint GetCurrentThread();
     [StructLayout(LayoutKind.Sequential)]
     private struct Throttle { public uint Version, Mask, State; }
     [DllImport("kernel32.dll")]
     private static extern bool SetThreadInformation(nint thread, int kind, ref Throttle state, uint size);
-    private bool? eco;
+    [ThreadStatic] private static List<FrameDriver>? displays;
+    [ThreadStatic] private static bool waiting;
+    [ThreadStatic] private static bool? eco;
+    [ThreadStatic] private static bool? ecoAccepted;
     private long last;
-    public bool? IdleEcoAccepted { get; private set; }
+    public bool? IdleEcoAccepted => ecoAccepted;
     public long Ticks { get; private set; }
 
-    private void Eco(bool enable)
+    private static void Eco(bool enable)
     {
         if (eco == enable) return;
         var flags = new Throttle { Version = 1, Mask = enable ? 1u : 0, State = enable ? 1u : 0 };
         bool accepted = SetThreadInformation(GetCurrentThread(), 3, ref flags, 12);
-        if (enable) IdleEcoAccepted = accepted;
+        if (enable) ecoAccepted = accepted;
         eco = enable;
     }
-    public void Start() => Application.Idle += OnIdle;
-    public void Dispose() { Application.Idle -= OnIdle; Eco(false); }
-
-    private void OnIdle(object? sender, EventArgs e)
+    public void Start()
     {
-        while (needsFrame() && !Peek(out _, 0, 0, 0, 0))
+        displays ??= [];
+        if (displays.Count == 0) Application.Idle += OnIdle;
+        displays.Add(this);
+    }
+
+    public void Dispose()
+    {
+        if (displays == null || !displays.Remove(this) || displays.Count != 0) return;
+        Application.Idle -= OnIdle;
+        Eco(false);
+    }
+
+    private bool Step(long now)
+    {
+        if (!needsFrame()) { last = 0; return false; }
+        Eco(false);
+        float dt = last == 0 ? 1f / 120 : (float)Stopwatch.GetElapsedTime(last, now).TotalSeconds;
+        last = now;
+        Ticks++;
+        draw(Math.Min(.1f, dt));
+        return true;
+    }
+
+    private static void OnIdle(object? sender, EventArgs e) => Request();
+
+    internal static void Request()
+    {
+        if (waiting || displays == null || displays.Count == 0) return;
+        Run(displays);
+    }
+
+    private static async void Run(List<FrameDriver> drivers)
+    {
+        waiting = true;
+        try
         {
-            Eco(false);
-            long now = Stopwatch.GetTimestamp();
-            float dt = last == 0 ? 1f / 120 : (float)Stopwatch.GetElapsedTime(last, now).TotalSeconds;
-            last = now;
-            Ticks++;
-            draw(Math.Min(.1f, dt));
-            if (needsFrame() && DwmFlush() < 0) Thread.Sleep(15);
+            while (drivers.Count != 0)
+            {
+                long now = Stopwatch.GetTimestamp();
+                bool drew = false;
+                foreach (var display in drivers) drew |= display.Step(now);
+                if (!drew) { Eco(true); return; }
+                // The UI thread has already submitted the frame. Never queue a
+                // second pulse until this wait and the UI continuation finish.
+                await Task.Run(static () =>
+                {
+                    if (DwmFlush() < 0) Thread.Sleep(15);
+                });
+            }
         }
-        if (!needsFrame()) { last = 0; Eco(true); }
+        finally
+        {
+            waiting = false;
+        }
     }
 }

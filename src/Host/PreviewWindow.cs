@@ -14,6 +14,7 @@ internal sealed partial class PreviewWindow : Form
     private Command pressedCommand;
     private TrackInfo? pressedTrack;
     private readonly FrameDriver driver;
+    private bool hoverDirty;
     private bool Ready => scene.Wall != null;
     private bool Suspended => !Visible || WindowState == FormWindowState.Minimized || resize.Enabled;
 
@@ -26,7 +27,8 @@ internal sealed partial class PreviewWindow : Form
         ClientSize = new Size((int)(work.Width * .85), (int)(work.Height * .82));
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
                  ControlStyles.OptimizedDoubleBuffer | ControlStyles.Opaque, true);
-        driver = new FrameDriver(() => Ready && !Suspended && (scene.State.Moving || scene.Sliding || sweep), Frame);
+        driver = new FrameDriver(() => Ready && !Suspended && !stopping &&
+            (hoverDirty || scene.State.Moving || scene.Sliding || sweep), Frame);
         minute.Tick += (_, _) =>
         {
             minute.Stop();
@@ -154,20 +156,45 @@ internal sealed partial class PreviewWindow : Form
         if (sweep) Sweep();
         bool panel = s.Reveal.Moving;
         var region = panel ? scene.PanelDirty : scene.DockDirty;
-        bool dockMoving = s.Strength.Moving || s.Focus.Moving;
+        bool dockMoving = hoverDirty || s.Strength.Moving || s.Focus.Moving;
+        hoverDirty = false;
         if (scene.Sliding)
         {
             bool dock = scene.DockReveal.Moving, top = scene.HeaderReveal.Moving;
             scene.RevealBars(scene.DockReveal.Target == 1, scene.HeaderReveal.Target == 1, dt);
-            if (top) Redraw(scene.HeaderDirty);
+            if (top) DrawFrame(scene.HeaderDirty);
             if (dock) dockMoving = true;
             if (!panel && !dockMoving && !s.Moving) return;
         }
         s.Advance(dt);
         if (panel && (dockMoving || !scene.HasPanel)) region = Rectangle.Union(region, scene.DockDirty);
-        Redraw(region);
+        DrawFrame(region);
         if (surface == null && !IsDesktop) Update();
         if (start != 0) RecordPopupFrame(start);
+    }
+
+    private void DrawFrame(Rectangle region)
+    {
+        // Animation already runs at the frame boundary. Posting another
+        // invalidation here would delay presentation until the next message.
+        if (IsDesktop) PresentDesktop(region);
+        else Redraw(region);
+    }
+
+    private void TrackDock(Point? pointer)
+    {
+        var state = scene.State;
+        int before = state.Hover;
+        if (pointer is Point p && scene.DockReveal.Value == 1)
+            state.TrackPointer(p.X / scene.Scale, p.Y / scene.Scale);
+        else state.Leave();
+        var shine = scene.MoveLight(pointer);
+        // A pointer can move several times before the next refresh. The shine,
+        // caption and icons all use the latest position in one Dock frame.
+        if (!shine.IsEmpty && !scene.DockDirty.Contains(shine)) Invalidate(shine);
+        else if (!shine.IsEmpty) hoverDirty = true;
+        if (before != state.Hover) hoverDirty = true;
+        if (hoverDirty || state.Strength.Moving || state.Focus.Moving) FrameDriver.Request();
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -180,19 +207,15 @@ internal sealed partial class PreviewWindow : Form
             nextHeaderCheck = Environment.TickCount64 + 32;
             EvaluateVisibility(pointerOnly: true);
         }
-        var shine = scene.MoveLight(e.Location);
-        if (!shine.IsEmpty) Invalidate(shine);
         if (draggingVolume)
         {
+            var shine = scene.MoveLight(e.Location);
+            if (!shine.IsEmpty) Invalidate(shine);
             if (scene.VolumeAt(e.Location, true) is int level) SetSound(0, level);
             return;
         }
         nav = -1;
-        var state = scene.State;
-        int before = state.Hover;
-        int index = scene.DockReveal.Value == 1 ? state.IndexAt(e.X / scene.Scale, e.Y / scene.Scale) : -1;
-        state.PointTo(index, e.X / scene.Scale);
-        if (before != index) Invalidate(scene.DockDirty);
+        TrackDock(e.Location);
         var command = scene.Hit(e.Location);
         HighlightHeader(e.Y < scene.HeaderDirty.Bottom ? command : Command.None);
         Cursor = scene.VolumeAt(e.Location) != null || scene.BrightnessAt(e.Location) != null ||
@@ -229,11 +252,8 @@ internal sealed partial class PreviewWindow : Form
     {
         base.OnMouseLeave(e);
         if (!Ready) return;
-        var shine = scene.MoveLight(null);
-        if (!shine.IsEmpty) Invalidate(shine);
         HighlightHeader(Command.None);
-        scene.State.Leave();
-        Invalidate(scene.DockDirty);
+        TrackDock(null);
     }
 
     protected override void OnMouseClick(MouseEventArgs e)

@@ -113,7 +113,8 @@ internal sealed partial class Scene
             float mid = tile.X + tile.Width / 2;
             var action = IconCommand(i);
             var app = GetApp(action);
-            string caption;
+            bool showLabel = i == State.Hover && !HasPanel && PreviewKey == null;
+            string caption = "";
             if (app != null)
             {
                 if (app.Key == DragTarget)
@@ -123,12 +124,18 @@ internal sealed partial class Scene
                 }
                 if (app.Key == DragSource) tile.Inflate(-tile.Width * .12f, -tile.Height * .12f);
                 DrawApp(g, app, tile);
-                caption = Short(app.Name, 18);
-                if (app.IsGroup) caption += "  ·  " + app.Members.Length + " 个应用";
-                else if (app.Windows.Count > 1) caption += "  ·  " + app.Windows.Count;
-                if (app.Key == DragTarget)
-                    caption = FileTarget ? "用 " + Short(app.Name, 12) + " 打开" :
-                        MergeTarget ? "松开以合并应用" : "松开以排序 · 停留以成组";
+                if (showLabel)
+                {
+                    if (app.Key == DragTarget)
+                        caption = FileTarget ? "用 " + Short(app.Name, 12) + " 打开" :
+                            MergeTarget ? "松开以合并应用" : "松开以排序 · 停留以成组";
+                    else
+                    {
+                        caption = Short(app.Name, 18);
+                        if (app.IsGroup) caption += "  ·  " + app.Members.Length + " 个应用";
+                        else if (app.Windows.Count > 1) caption += "  ·  " + app.Windows.Count;
+                    }
+                }
                 if (Attention.Count > 0 && app.Windows.Any(w => Attention.Contains(w.Handle)))
                 {
                     float d = tile.Width * .25f;
@@ -158,7 +165,7 @@ internal sealed partial class Scene
                 Glass.Fill(g, RectangleF.Inflate(p, .65f, .65f), 3, Color.FromArgb(115, 255, 255, 255));
                 Glass.Fill(g, p, 2, Color.FromArgb(225, 14, 23, 44));
             }
-            if (i != State.Hover || HasPanel || PreviewKey != null) continue;
+            if (!showLabel) continue;
             using var font = new Font("Microsoft YaHei UI", 14, GraphicsUnit.Pixel);
             float width = Math.Min(State.Width - 16, 25 + g.MeasureString(caption, font).Width);
             float cx = Math.Clamp(mid, width / 2 + 8, State.Width - width / 2 - 8);

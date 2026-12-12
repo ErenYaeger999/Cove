@@ -16,6 +16,62 @@ internal static class PreviewChecks
         Expect(!state.Moving, "Animation did not return to idle.");
     }
 
+    private static void CheckPointer(Scene scene)
+    {
+        var s = scene.State;
+        const float dt = 1f / 120;
+        float raised = s.Dock.Top - 10 * s.Density;
+        foreach (int i in new[] { 0, s.Count - 2 })
+        {
+            float gap = (s.Center(i) + s.Center(i + 1)) / 2;
+            s.TrackPointer(s.Center(i), s.DockY);
+            Finish(s);
+            s.TrackPointer(gap, raised);
+            s.Advance(dt);
+            Expect(s.Tracking && s.Hover == -1 && s.Strength.Value == 1 && s.Focus.Target == gap,
+                "Separator interrupted pointer tracking.");
+            foreach (float y in new[] { raised, s.DockY })
+                Expect(s.IndexAt(gap, y) == -1 && scene.Hit(new Point((int)MathF.Round(gap * scene.Scale),
+                    (int)MathF.Round(y * scene.Scale))) == Command.None, "Clickable separator.");
+            s.TrackPointer(s.Center(i + 1), raised);
+            Expect(s.Hover == i + 1, "Lost the next raised icon.");
+            s.TrackPointer(gap, raised);
+            s.TrackPointer(gap, s.Dock.Top - 21 * s.Density);
+            s.Advance(dt);
+            Expect(!s.Tracking && s.Strength.Value is > 0 and < 1, "Abrupt or missing hover exit.");
+            Finish(s);
+            s.TrackPointer(s.Center(i), raised);
+            Expect(!s.Tracking && !s.Moving, "Hover started above the resting Dock.");
+        }
+
+        float start = s.Center(1);
+        s.TrackPointer(start, s.DockY);
+        Finish(s);
+        for (int i = 1; i <= 24; i++)
+        {
+            float previous = s.Focus.Value, x = start + 1000 * i * dt;
+            s.TrackPointer(x, s.DockY);
+            s.Advance(dt);
+            Expect(s.Focus.Value > previous && s.Focus.Value <= x && s.Strength.Value == 1, "Uneven pointer sweep.");
+        }
+        Expect(s.Focus.Target - s.Focus.Value is > 8 and < 14, "Unexpected pointer lag at 120 Hz.");
+        Finish(s);
+        Expect(s.Focus.Value == s.Focus.Target, "Focus drift after stopping.");
+        s.Leave();
+        Finish(s);
+
+        // Reverse a quick sweep during the first few frames of magnification.
+        foreach (int i in new[] { 1, 2, 3, 2, 1 })
+        {
+            s.TrackPointer(s.Center(i), s.DockY);
+            s.Advance(dt);
+            Expect(s.Hover == i && s.Strength.Value is > 0 and < 1, "Short sweep snapped magnification.");
+        }
+        s.TrackPointer(s.Dock.Right + 1, s.DockY);
+        Finish(s);
+        Expect(!s.Tracking && s.Strength.Value == 0, "Short sweep did not release.");
+    }
+
     internal static void Run()
     {
         using var scene = new Scene();
@@ -46,6 +102,7 @@ internal static class PreviewChecks
                 }
                 s.Leave();
                 Finish(s);
+                CheckPointer(scene);
                 var settings = scene.Hit(Pixel(s.Center(7), s.DockY));
                 scene.Act(settings);
                 Finish(s);

@@ -113,7 +113,7 @@ internal sealed partial class PreviewWindow
         if (previousTick != 0) intervals.Add(Stopwatch.GetElapsedTime(previousTick, now).TotalMilliseconds);
         previousTick = now;
         float x = state.Width / 2 + 270 * state.Density * (float)Math.Sin(elapsed.Elapsed.TotalSeconds * Math.PI);
-        state.PointTo(state.IndexAt(x, state.DockY), x);
+        state.TrackPointer(x, state.DockY);
         scene.MoveLight(new Point((int)(x * scene.Scale), (int)(state.DockY * scene.Scale)));
     }
 }

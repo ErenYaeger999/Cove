@@ -201,7 +201,7 @@ internal sealed partial class PreviewWindow
         }
         bool wasFull = occlusion.FullScreen;
         occlusion = current;
-        if (!dockVisible && scene.State.Hover >= 0) scene.State.Leave();
+        if (!dockVisible && scene.State.Tracking) scene.State.Leave();
         bool changed = (scene.DockReveal.Target == 1) != dockVisible || (scene.HeaderReveal.Target == 1) != topVisible;
         scene.RevealBars(dockVisible, topVisible, current.FullScreen || initial ? 1 : 0);
         if (!topVisible) scene.HeaderReveal.Snap();

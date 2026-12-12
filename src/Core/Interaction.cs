@@ -95,6 +95,8 @@ internal sealed class Interaction
     internal static float ReservedDockHeight(int sizeMode) => DockGap + DockHeight * MaxDensity(sizeMode) + 4;
     public float Density => Math.Min((Width - 54) / (64 * Count + 56), MaxDensity(SizeMode));
     public int Hover { get; private set; } = -1;
+    private bool pointerTracking;
+    public bool Tracking => pointerTracking || Hover >= 0;
     public int Selected { get; private set; } = -1;
     public Pane Panel { get; private set; }
     public readonly PanelMotion Reveal = new();
@@ -117,19 +119,47 @@ internal sealed class Interaction
         Advance(0);
     }
 
-    public int IndexAt(float x, float y)
+    private bool InDock(float x, float y)
     {
         var area = Dock;
-        if (Hover != -1) area.Y -= 20 * Density;
-        if (y < area.Top || y > Dock.Bottom || x < area.Left || x > area.Right) return -1;
+        float top = Tracking ? area.Top - 20 * Density : area.Top;
+        return y >= top && y <= area.Bottom && x >= area.Left && x <= area.Right;
+    }
+
+    private int SlotAt(float x)
+    {
+        float half = Pitch / 2;
         for (int i = 0; i < Count; i++)
-            if (MathF.Abs(x - Center(i)) <= Pitch / 2) return i;
+            if (MathF.Abs(x - Center(i)) <= half) return i;
         return -1;
+    }
+
+    public int IndexAt(float x, float y) => InDock(x, y) ? SlotAt(x) : -1;
+
+    public void TrackPointer(float x, float y)
+    {
+        if (!InDock(x, y)) { Leave(); return; }
+        int index = SlotAt(x);
+        // Keep magnification and the raised hit area across separators.
+        // The gap itself never receives a click or a label.
+        if (index < 0 && (!Zoom || !Tracking || x < Center(0) || x > Center(Count - 1)))
+        {
+            Leave();
+            return;
+        }
+        pointerTracking = true;
+        Aim(index, x);
     }
 
     public void PointTo(int index, float x)
     {
         if (index < 0) { Leave(); return; }
+        pointerTracking = false;
+        Aim(index, x);
+    }
+
+    private void Aim(int index, float x)
+    {
         Hover = index;
         Focus.Target = Zoom ? Math.Clamp(x, Center(0), Center(Count - 1)) : Center(index);
         if (Strength.Value < .01f || !Zoom) Focus.Snap();
@@ -138,6 +168,7 @@ internal sealed class Interaction
 
     public void Leave()
     {
+        pointerTracking = false;
         Hover = -1;
         Strength.Target = 0;
         Focus.Target = Focus.Value;
@@ -180,7 +211,7 @@ internal sealed class Interaction
         if (Animate)
         {
             Strength.Advance(dt, Strength.Target == 1 ? 40 : 30);
-            Focus.Advance(dt, 58, .04f);
+            Focus.Advance(dt, pointerTracking ? 132 : 58, .04f);
             Reveal.Advance(dt);
         }
         else

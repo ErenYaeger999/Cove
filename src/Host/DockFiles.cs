@@ -31,7 +31,7 @@ internal sealed partial class PreviewWindow
             return;
         }
         e.Effect = DragDropEffects.Copy;
-        scene.State.PointTo(scene.State.IndexAt(point.X / scene.Scale, point.Y / scene.Scale), point.X / scene.Scale);
+        scene.State.TrackPointer(point.X / scene.Scale, point.Y / scene.Scale);
         SetDockTarget(app.Key, true);
     }
 
