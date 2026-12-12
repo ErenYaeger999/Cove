@@ -128,14 +128,14 @@ internal sealed class DesktopBackdrop : NativeWindow, IDisposable
         finally { Marshal.Release(interop); }
     }
 
-    private sealed class Patch : IDisposable
+    private sealed class Band : IDisposable
     {
         private readonly SpriteVisual visual;
         private readonly CompositionRoundedRectangleGeometry shape;
         private readonly CompositionGeometricClip clip;
         private Rectangle last;
         private float alpha;
-        internal Patch(Compositor compositor, ContainerVisual root, CompositionBackdropBrush brush)
+        internal Band(Compositor compositor, ContainerVisual root, CompositionBackdropBrush brush)
         {
             visual = compositor.CreateSpriteVisual();
             visual.Brush = brush;
@@ -167,6 +167,31 @@ internal sealed class DesktopBackdrop : NativeWindow, IDisposable
         }
     }
 
+    // Reveal progressively more of the sharp, actual window at the lip.
+    // The three static clips share a single compositor brush per display.
+    private sealed class Patch(Compositor compositor, ContainerVisual root, CompositionBackdropBrush brush) : IDisposable
+    {
+        private readonly Band edge = new(compositor, root, brush);
+        private readonly Band bevel = new(compositor, root, brush);
+        private readonly Band centre = new(compositor, root, brush);
+
+        internal void Arrange(Rectangle rect, float radius, float opacity, float width)
+        {
+            int first = (int)MathF.Round(width * .40f), second = (int)MathF.Round(width);
+            var (outer, middle, inner) = second > 0 ? Glass.BackdropBands(opacity) : (opacity, 0f, 0f);
+            edge.Arrange(rect, radius, outer);
+            bevel.Arrange(Rectangle.Inflate(rect, -first, -first), radius - first, middle);
+            centre.Arrange(Rectangle.Inflate(rect, -second, -second), radius - second, inner);
+        }
+
+        public void Dispose()
+        {
+            centre.Dispose();
+            bevel.Dispose();
+            edge.Dispose();
+        }
+    }
+
     internal void Present(nint foreground, Rectangle area, Scene scene)
     {
         bool glass = scene.State.Material != Finish.Solid;
@@ -174,8 +199,9 @@ internal sealed class DesktopBackdrop : NativeWindow, IDisposable
         float p = glass && scene.HasPanel ? scene.State.Reveal.Value : 0;
         bool show = d > 0 || p > 0;
         var plate = scene.DockSurface;
-        dock.Arrange(plate, plate.Height * .40f, d);
-        popup.Arrange(scene.PopupSurface, 26 * scene.Scale, p);
+        bool clear = scene.State.Material == Finish.Clear;
+        dock.Arrange(plate, plate.Height * .40f, d, clear ? 7 * scene.Scale : 0);
+        popup.Arrange(scene.PopupSurface, 26 * scene.Scale, p, clear ? 10 * scene.Scale : 0);
         if (bounds != area) root.Size = new Vector2(area.Width, area.Height);
         if (bounds == area && visible == show && (!show || GetWindow(Handle, 3) == foreground)) return;
         // hWndInsertAfter places the backdrop directly below the interactive pixels.

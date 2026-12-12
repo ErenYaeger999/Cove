@@ -6,7 +6,11 @@ using Microsoft.Win32;
 
 namespace Cove;
 
-internal sealed record AppLink(string Name, string Launch, string? Executable, string? AppId, string? Arguments = null);
+internal sealed record AppLink(string Name, string Launch, string? Executable, string? AppId, string? Arguments = null)
+{
+    internal bool HiddenInDock { get; init; }
+    internal string? LocalId { get; init; }
+}
 
 internal static class TaskbarPins
 {
@@ -100,7 +104,7 @@ internal static class TaskbarPins
 
     private static int Word(ReadOnlySpan<byte> data) => BinaryPrimitives.ReadUInt16LittleEndian(data);
 
-    private static bool ValidId(string? id) => id is { Length: > 0 and <= 128 } and not ("." or "..")
+    internal static bool ValidId(string? id) => id is { Length: > 0 and <= 128 } and not ("." or "..")
         && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' or '!');
 
     private static string? AppId(ReadOnlySpan<byte> item)
@@ -156,6 +160,8 @@ internal static class TaskbarPins
         void GetCount(out uint count);
         void GetAt(uint index, out PropertyKey key);
         [PreserveSig] int GetValue(in PropertyKey key, out Variant value);
+        [PreserveSig] int SetValue(in PropertyKey key, in Variant value);
+        [PreserveSig] int Commit();
     }
 
     [DllImport("shell32", CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -168,6 +174,15 @@ internal static class TaskbarPins
     private static readonly PropertyKey Target = new(new("B9B4B3FC-2B51-4A42-B5D8-324146AFCF25"), 2);
     private static readonly PropertyKey Arguments = new(new("436F2667-14E2-4FEB-B30A-146C53B5B674"), 100);
 
+    // SetIDList alone does not persist a packaged application's AppUserModelID.
+    internal static bool SetLinkAppId(object link, string id)
+    {
+        if (!ValidId(id) || link is not IPropertyStore store) return false;
+        var value = new Variant { Type = 31, Text = Marshal.StringToCoTaskMemUni(id) };
+        try { return store.SetValue(ModelId, value) >= 0 && store.Commit() >= 0; }
+        finally { Marshal.FreeCoTaskMem(value.Text); }
+    }
+
     private static string? Get(IPropertyStore store, PropertyKey key)
     {
         if (store.GetValue(key, out var value) < 0) return null;
@@ -178,7 +193,7 @@ internal static class TaskbarPins
         finally { PropVariantClear(ref value); }
     }
 
-    private static AppLink? Describe(string launch, string? expectedId)
+    internal static AppLink? Describe(string launch, string? expectedId)
     {
         if (SHGetPropertyStoreFromParsingName(launch, 0, 0, typeof(IPropertyStore).GUID, out var store) < 0)
             return null;

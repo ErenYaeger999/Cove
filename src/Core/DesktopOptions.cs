@@ -87,15 +87,13 @@ internal sealed partial class Scene
         motion.Snap();
         return motion;
     }
-    internal readonly PanelMotion HeaderReveal = VisibleBar();
     internal readonly PanelMotion DockReveal = VisibleBar();
-    internal bool Sliding => DockReveal.Moving || HeaderReveal.Moving;
-    internal void RevealBars(bool dock, bool top, float dt)
+    internal bool Sliding => DockReveal.Moving;
+    internal void RevealDock(bool dock, float dt)
     {
         DockReveal.Target = dock ? 1 : 0;
-        HeaderReveal.Target = top ? 1 : 0;
-        if (State.Animate) { DockReveal.Advance(dt); HeaderReveal.Advance(dt); }
-        else { DockReveal.Snap(); HeaderReveal.Snap(); }
+        if (State.Animate) DockReveal.Advance(dt);
+        else DockReveal.Snap();
     }
 
     internal void ApplyOptions(DesktopOptions options)

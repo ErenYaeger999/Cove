@@ -67,7 +67,7 @@ internal static class RunningApps
         return Visible(window);
     }
 
-    private static (string? Path, string? Id) Identity(uint pid)
+    internal static (string? Path, string? Id) Identity(uint pid)
     {
         using var process = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
         if (process.IsInvalid) return default;
@@ -156,6 +156,11 @@ internal static class RunningApps
 
     internal static bool Minimize(AppWindow window) => Matches(window) && IsWindowEnabled(window.Handle) &&
         !IsIconic(window.Handle) && ShowWindowAsync(window.Handle, 6); // SW_MINIMIZE
+
+    [DllImport("user32")] private static extern bool PostMessageW(nint hwnd, uint msg, nint wParam, nint lParam);
+
+    internal static bool RequestClose(AppWindow window) => Matches(window) && IsWindowEnabled(window.Handle) &&
+        PostMessageW(window.Handle, 0x10, 0, 0); // WM_CLOSE leaves save prompts to the application.
 
     internal static bool Activate(nint handle)
     {

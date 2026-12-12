@@ -13,6 +13,7 @@ internal static class GlassChecks
         Require(!circle.IsVisible(2, 2) && circle.IsVisible(16, 1), "round control radius");
         CheckTransparentFade();
         CheckDesktopMaterial();
+        CheckLiveLens();
         foreach (float scale in new[] { .75f, 1.25f, 1.875f })
         {
             CheckPanelFade(scale);
@@ -70,6 +71,31 @@ internal static class GlassChecks
         scene.Act(Command.Animate);
         scene.Act(Command.Frost);
         Require(scene.MoveLight(point).IsEmpty, "no moving light on frost");
+    }
+
+    private static void CheckLiveLens()
+    {
+        for (int i = 0; i <= 20; i++)
+        {
+            float fade = i / 20f;
+            var (outer, mid, inner) = Glass.BackdropBands(fade);
+            float bevel = outer + mid * (1 - outer);
+            float centre = bevel + inner * (1 - bevel);
+            Require(outer >= 0 && outer <= bevel && bevel <= centre && centre <= 1, "blur depth order");
+            Require(Math.Abs(centre - .988f * fade) < .0001f && Math.Abs(outer - .23f * fade) < .0001f,
+                "nested blur flash during reveal");
+        }
+        foreach (bool popup in new[] { true, false })
+        {
+            var size = new Size(420, popup ? 300 : 96);
+            using var lens = Glass.Coating(size, 36, 1.25f, Finish.Clear, popup, true);
+            using var opaque = Glass.Coating(size, 36, 1.25f, Finish.Clear, popup, false);
+            int x = size.Width / 2, y = size.Height / 2;
+            int alpha = lens.GetPixel(x, y).A;
+            Require(alpha < opaque.GetPixel(x, y).A && (popup ? alpha is > 100 and < 140 : alpha is > 22 and < 60),
+                "live body tint");
+            Require(lens.GetPixel(0, 0).A == 0 && lens.GetPixel(x, 1).A > alpha, "live rim lighting");
+        }
     }
 
     private static void CheckDesktopMaterial()

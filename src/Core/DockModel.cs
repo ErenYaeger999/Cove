@@ -7,12 +7,13 @@ namespace Cove;
 internal sealed record DockApp(string Key, string Name, AppLink? Pin, IReadOnlyList<AppWindow> Windows)
 {
     internal bool Running => Windows.Count > 0;
+    internal bool Pinned => Pin is { HiddenInDock: false };
     internal bool Active => Windows.Any(w => w.Active);
     internal DockApp[] Members { get; init; } = [];
     internal bool IsGroup => Members.Length > 0;
     // Only persist hashes of stable IDs. An HWND is valid for one session at most.
-    internal string SortId { get; } = Key.StartsWith("window:", StringComparison.Ordinal)
-        ? Key : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Key.ToUpperInvariant())));
+    internal string SortId { get; } = Pin?.LocalId ?? (Key.StartsWith("window:", StringComparison.Ordinal)
+        ? Key : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Key.ToUpperInvariant()))));
     internal string FirstId => IsGroup ? Members[0].SortId : SortId;
 }
 
@@ -59,6 +60,7 @@ internal static class DockModel
         for (int i = 0; i < pinned.Length; i++)
         {
             var link = pinned[i];
+            if (link.HiddenInDock && buckets[i].Count == 0) continue;
             string name = link.Name.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? link.Name[..^4] : link.Name;
             items.Add(new("pin:" + link.Launch, Friendly(name), link, buckets[i]));
         }
@@ -66,7 +68,7 @@ internal static class DockModel
         foreach (var key in previous.Select(a => a.Key).Concat(rest.Keys).Distinct(Match))
             if (rest.TryGetValue(key, out var group))
                 items.Add(new(key, Friendly(group[0].Name), null, group));
-        return items.ToArray();
+        return items.OrderByDescending(item => item.Pinned).ToArray();
     }
 
     private static string Friendly(string name) => name.Trim().ToLowerInvariant() switch

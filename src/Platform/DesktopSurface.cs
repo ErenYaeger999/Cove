@@ -43,6 +43,7 @@ internal sealed unsafe class DesktopSurface : IDisposable
     private nint dc, dib, previous;
     private readonly Bitmap frame;
     private readonly Graphics graphics;
+    private NativeWindow? header;
     private bool initialized;
     internal Size Size { get; }
 
@@ -64,13 +65,58 @@ internal sealed unsafe class DesktopSurface : IDisposable
         catch { Dispose(); throw; }
     }
 
-    internal void Present(nint handle, Scene scene, Rectangle region)
+    [DllImport("user32")] private static extern bool ShowWindow(nint hwnd, int command);
+
+    private void ShowHeader(nint owner, Point screen, Size size)
+    {
+        bool first = header == null;
+        if (first)
+        {
+            header = new NativeWindow();
+            header.CreateHandle(new CreateParams
+            {
+                Caption = "Cove Header", Parent = owner,
+                Style = unchecked((int)0x80000000), // WS_POPUP
+                // LAYERED | TRANSPARENT | NOACTIVATE | TOOLWINDOW
+                ExStyle = 0x80000 | 0x20 | 0x08000000 | 0x80,
+                X = screen.X, Y = screen.Y, Width = size.Width, Height = size.Height
+            });
+        }
+        Point origin = Point.Empty;
+        uint blend = 0x01FF0000;
+        var info = new Layer
+        {
+            Length = (uint)sizeof(Layer), Source = dc, Position = &screen,
+            Origin = &origin, Dimensions = &size, Blend = &blend, Flags = 2
+        };
+        if (!UpdateLayeredWindowIndirect(header!.Handle, ref info))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        if (first) ShowWindow(header.Handle, 4); // SW_SHOWNOACTIVATE
+    }
+
+    internal void Present(nint handle, Scene scene, Rectangle region, Point screen, bool passHeader)
     {
         var full = new Rectangle(Point.Empty, Size);
         region = initialized ? Rectangle.Intersect(region, full) : full;
         if (region.Width <= 0 || region.Height <= 0) return;
+        var strip = new Rectangle(0, 0, Size.Width, (int)Math.Ceiling(Scene.HeaderHeight * scene.Scale));
+        bool repaintHeader = region.IntersectsWith(strip);
+        // The DIB contains a hit mask between paints. Reconstruct every pixel
+        // of the shallow strip even when only the media title has changed.
+        if (repaintHeader) region = Rectangle.Union(region, strip);
         scene.Paint(graphics, region);
         graphics.Flush(System.Drawing.Drawing2D.FlushIntention.Sync);
+        if (repaintHeader && scene.State.MenuBar)
+        {
+            ShowHeader(handle, screen, strip.Size);
+            scene.PaintHeaderHits(graphics, strip, passHeader);
+            graphics.Flush(System.Drawing.Drawing2D.FlushIntention.Sync);
+        }
+        else if (!scene.State.MenuBar && header != null)
+        {
+            header.DestroyHandle();
+            header = null;
+        }
         Size size = Size;
         Point origin = Point.Empty;
         uint blend = 0x01FF0000; // AC_SRC_OVER, 0, 255, AC_SRC_ALPHA
@@ -92,6 +138,8 @@ internal sealed unsafe class DesktopSurface : IDisposable
 
     public void Dispose()
     {
+        if (header is { Handle: not 0 }) header.DestroyHandle();
+        header = null;
         if (dc == 0) return;
         graphics?.Dispose();
         frame?.Dispose();

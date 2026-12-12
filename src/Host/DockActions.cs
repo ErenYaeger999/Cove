@@ -15,7 +15,6 @@ internal sealed partial class PreviewWindow
     private string? pendingPeek, dragCandidate;
     private Point dragStart;
     private DockPreview? preview;
-    private DockApp? previewApp;
     private ContextMenuStrip? dockMenu;
     private nint beforeClick, hookWindow;
     private int shellMessage;
@@ -114,7 +113,7 @@ internal sealed partial class PreviewWindow
 
     private void DockMove(object? sender, MouseEventArgs e)
     {
-        if (!Ready || Suspended || draggingVolume || dockMenu != null) return;
+        if (!Ready || Suspended || draggingVolume || dockMenu != null || inDialog) return;
         var app = DockAt(e.Location);
         if (dragCandidate != null && e.Button.HasFlag(MouseButtons.Left))
         {
@@ -130,7 +129,7 @@ internal sealed partial class PreviewWindow
             LeaveDockIcon();
             return;
         }
-        if (pendingPeek == app.Key || previewApp?.Key == app.Key) { peekGrace.Stop(); return; }
+        if (pendingPeek == app.Key || preview?.App.Key == app.Key) { peekGrace.Stop(); return; }
         CloseDockPreview();
         pendingPeek = app.Key;
         peekDelay.Start();
@@ -217,26 +216,33 @@ internal sealed partial class PreviewWindow
             peekGrace.Start();
     }
 
+    private Point PreviewAnchor(DockApp app)
+    {
+        int index = Array.FindIndex(scene.DockSlots, slot => slot.Key == app.Key ||
+            slot.Members.Any(member => member.Key == app.Key)) + 1;
+        index = Math.Clamp(index, 0, scene.State.Count - 3);
+        return PointToScreen(new((int)(scene.State.Center(index) * scene.Scale),
+            (int)((scene.State.Dock.Top - 24 * scene.State.Density) * scene.Scale)));
+    }
+
     private void ShowDockPreview(DockApp app)
     {
         CloseDockPreview();
         if (stopping || Suspended || (!app.IsGroup && !app.Running)) return;
         if (scene.HasPanel) Run(Command.Close);
-        int index = Array.FindIndex(scene.DockSlots, slot => slot.Key == app.Key ||
-            slot.Members.Any(member => member.Key == app.Key)) + 1;
-        index = Math.Clamp(index, 0, scene.State.Count - 3);
-        var anchor = PointToScreen(new((int)(scene.State.Center(index) * scene.Scale),
-            (int)((scene.State.Dock.Top - 24 * scene.State.Density) * scene.Scale)));
-        var cards = new DockPreview(scene, app, anchor, item =>
+        var cards = new DockPreview(scene, app, PreviewAnchor(app), (current, item) =>
         {
             CloseDockPreview();
-            if (app.IsGroup) SelectDockApp(app.Members[item], false);
-            else SwitchWindow(app.Windows[item]);
+            if (current.IsGroup) SelectDockApp(current.Members[item], false);
+            else SwitchWindow(current.Windows[item]);
+        }, window =>
+        {
+            if (!RunningApps.RequestClose(window)) Notice("窗口已关闭或暂时无法关闭。");
+            feed?.Request();
         });
         cards.MouseEnter += (_, _) => peekGrace.Stop();
         cards.MouseLeave += (_, _) => { if (preview == cards) peekGrace.Start(); };
         preview = cards;
-        previewApp = app;
         scene.PreviewKey = app.Key;
         cards.Show(this);
         Redraw(scene.DockDirty);
@@ -244,11 +250,26 @@ internal sealed partial class PreviewWindow
 
     private void ValidatePreview()
     {
-        if (previewApp is not { } current) return;
+        if (preview is not { } cards) return;
+        var current = cards.App;
         var next = (current.IsGroup ? scene.DockSlots : scene.Apps).FirstOrDefault(a => a.Key == current.Key);
-        if (next == null || !current.Members.Select(m => m.Key).SequenceEqual(next.Members.Select(m => m.Key)) ||
-            !current.Windows.Select(w => (w.Handle, w.OwnerProcess)).SequenceEqual(next.Windows.Select(w => (w.Handle, w.OwnerProcess))))
+        if (next == null || (!next.IsGroup && !next.Running) ||
+            !current.Members.Select(m => m.Key).SequenceEqual(next.Members.Select(m => m.Key)))
+        {
             CloseDockPreview();
+            return;
+        }
+        // Foreground changes reorder the Shell list. Keep surviving cards at
+        // their original relative positions while the pointer is over them.
+        static (nint, uint) Id(AppWindow window) => (window.Handle, window.OwnerProcess);
+        var remaining = next.Windows.Select(Id).ToHashSet();
+        var survivors = current.Windows.Where(w => remaining.Remove(Id(w))).ToList();
+        if (remaining.Count == 0 && survivors.Count == current.Windows.Count) return;
+        if (next.IsGroup) { CloseDockPreview(); return; }
+        survivors.AddRange(next.Windows.Where(w => remaining.Contains(Id(w))));
+        cards.UpdateWindows(next with { Windows = survivors }, PreviewAnchor(next));
+        if (!cards.Bounds.Contains(Cursor.Position) && DockAt(PointToClient(Cursor.Position))?.Key != next.Key)
+            peekGrace.Start();
     }
 
     private void CloseDockPreview()
@@ -259,7 +280,6 @@ internal sealed partial class PreviewWindow
         if (preview == null) return;
         var cards = preview;
         preview = null;
-        previewApp = null;
         scene.PreviewKey = null;
         cards.Dispose();
         if (!stopping && Ready) Redraw(scene.DockDirty);

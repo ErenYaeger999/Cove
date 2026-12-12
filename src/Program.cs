@@ -12,7 +12,7 @@ internal static class Program
         {
             switch (args)
             {
-                case [] or ["--desktop"] or ["--preview"] or ["--controls"] or ["--startup"] or ["--restore-taskbar"]:
+                case [] or ["--desktop"] or ["--preview"] or ["--controls"] or ["--tray"] or ["--startup"] or ["--restore-taskbar"]:
                     DesktopSession.Run(args.FirstOrDefault());
                     break;
                 case ["--taskbar-guard", var pid, var token, "all" or "primary"] when int.TryParse(pid, out var parent):
@@ -22,8 +22,12 @@ internal static class Program
                     GlassChecks.Run();
                     DesktopChecks.Run();
                     DockChecks.Run();
+                    DockContextMenuChecks.Run();
+                    DockRecentChecks.Run();
                     QuickChecks.Run();
                     HeaderMediaChecks.Run();
+                    TrayLayoutChecks.Run();
+                    TrayChecks.Run();
                     PreviewChecks.Run();
                     Console.WriteLine("Cove checks passed.");
                     break;

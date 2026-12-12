@@ -7,13 +7,38 @@ internal sealed partial class Scene
     internal static bool IsTransport(Command cmd) => cmd is Quick.Previous or Quick.Play or Quick.Next;
     internal void SetHeaderTrack(TrackInfo? value) => headerTrack = value;
 
+    // The visible pixels have already been submitted to the input-transparent
+    // header. Leave just the actual controls on the interactive desktop HWND.
+    internal void PaintHeaderHits(Graphics g, Rectangle strip, bool passThrough)
+    {
+        var saved = g.Save();
+        g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+        using var empty = new SolidBrush(Color.FromArgb(0, 0, 0, 0));
+        g.FillRectangle(empty, strip);
+        if (!passThrough && State.MenuBar)
+        {
+            using var target = new SolidBrush(Color.FromArgb(1, 0, 0, 0));
+            void Mark(float left, float right)
+            {
+                int x = (int)Math.Ceiling(left * Scale);
+                int end = (int)Math.Ceiling(right * Scale);
+                if (end > x) g.FillRectangle(target, x, 0, end - x, strip.Height);
+            }
+            Mark(12, 104);
+            Mark(MediaStrip.Left, MediaStrip.Right);
+            Mark(TrayStrip.Left, TrayStrip.Right);
+            Mark(Hotspot(Command.Input).Left, Hotspot(Command.Clock).Right);
+        }
+        g.Restore(saved);
+    }
+
     // Anchor both states to the status group. Only the left edge expands.
     private RectangleF MediaStrip
     {
         get
         {
-            float right = Hotspot(Command.Input).Left - 14;
-            float width = headerTrack == null ? 76 : Math.Clamp(State.Width - 650, 244, 326);
+            float right = TrayStrip.Left - 14;
+            float width = headerTrack == null ? 76 : Math.Min(Math.Clamp(State.Width - 650, 244, 326), right - 116);
             return new(right - width, 0, width, HeaderHeight);
         }
     }

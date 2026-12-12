@@ -102,7 +102,15 @@ internal static class DesktopChecks
         Check(image.GetPixel(600, 340).A == 0, "desktop must be click-through");
         Check(image.GetPixel(470, 15).A > 0, "missing top bar");
         Check(image.GetPixel(600, 725).A > 0, "missing Dock");
-        scene.RevealBars(false, false, 0);
+        scene.RevealDock(false, 0);
+        using (var g = Graphics.FromImage(image))
+        {
+            scene.Paint(g, scene.DockDirty);
+            scene.Paint(g, scene.HeaderDirty);
+        }
+        Check(image.GetPixel(470, 15).A > 0 && image.GetPixel(600, 725).A == 0 &&
+            scene.Hit(new(42, 15)) == Command.About, "hiding Dock affected the persistent header");
+        scene.ApplyOptions(data with { MenuBar = false });
         using (var g = Graphics.FromImage(image))
         {
             scene.Paint(g, scene.DockDirty);
@@ -110,7 +118,8 @@ internal static class DesktopChecks
         }
         Check(image.GetPixel(470, 15).A == 0 && image.GetPixel(600, 725).A == 0, "hidden bars retained input");
         Check(scene.Hit(new(42, 15)) == Command.None, "hidden top bar accepted input");
-        scene.RevealBars(true, true, 0);
+        scene.ApplyOptions(data);
+        scene.RevealDock(true, 0);
         scene.Act(Command.Desktop);
         Check(scene.State.Panel == Pane.Desktop && !scene.Sliding, "desktop options panel");
         foreach (var action in new[] { Command.DesktopMode, Command.DockAutoHide, Command.AllScreens, Command.StartOnLogin, Command.TaskbarHide, Command.Exit })

@@ -50,7 +50,7 @@ internal sealed partial class PreviewWindow
                 scene.Scale,
                 scene.Fallback,
                 scene.Frames,
-                Pins = scene.Apps.Count(a => a.Pin != null),
+                Pins = scene.Apps.Count(a => a.Pinned),
                 Windows = scene.Apps.Sum(a => a.Windows.Count),
                 Groups = scene.Apps.Length,
                 scene.ResolvedIcons,

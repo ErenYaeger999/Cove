@@ -25,6 +25,7 @@ internal static class DockChecks
         Expect(order.Move(apps, apps[1], apps[2], true), "Cannot group Dock slots.");
         scene.SetApps(apps, []);
         var group = scene.GetApp(scene.IconCommand(1))!;
+        DockPreview.CheckInteractions(scene, group);
         Expect(group.IsGroup && group.Active && group.Windows.Count == 2 && scene.State.Count == 5,
             "Incorrect Dock folder or active window.");
         Expect(!DockFiles.Accepts(group) && DockFiles.Accepts(apps[0]), "File target selection failed.");
@@ -47,6 +48,27 @@ internal static class DockChecks
             Expect(!DockArrangement.Load(path).Customized, "Corrupt Dock settings were accepted.");
         }
         finally { File.Delete(path); }
+        string folder = Path.Combine(Path.GetTempPath(), $"Cove-Pins-{Guid.NewGuid():N}");
+        try
+        {
+            var pin = apps[0].Pin!;
+            Expect(DockPins.Toggle(apps[0], folder), "Cannot unpin a Windows entry locally.");
+            var pins = DockPins.Read([pin], folder);
+            Expect(DockModel.Group(pins, [], []).Length == 0, "Hidden shortcut remained pinned.");
+            var running = DockModel.Group(pins, [new(11, pin.Name, pin.Executable, null, false)], []).Single();
+            Expect(running.Running && !running.Pinned && running.Pin?.Launch == pin.Launch,
+                "Unpinning lost the running window or its original shortcut.");
+            Expect(DockPins.Toggle(running, folder) && DockPins.Read([pin], folder).Single() == pin,
+                "Re-pinning did not restore the Windows shortcut.");
+            Expect(DockPins.Toggle(apps[0], folder) && DockPins.RestoreHidden(folder) &&
+                DockPins.Read([pin], folder).Single() == pin, "Restore hidden system shortcuts failed.");
+            Expect(!RunningApps.RequestClose(running.Windows[0] with { Handle = 0 }), "Invalid window accepted.");
+        }
+        finally
+        {
+            File.Delete(Path.Combine(folder, "hidden.json"));
+            if (Directory.Exists(folder)) Directory.Delete(folder);
+        }
         string[] files = [@"C:\folder one\a & b.txt", @"C:\folder two\样例.txt"];
         var command = DockFiles.FileCommand(@"C:\Alpha.exe", files);
         Expect(!command.UseShellExecute && command.ArgumentList.SequenceEqual(files),

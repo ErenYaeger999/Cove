@@ -5,7 +5,7 @@ namespace Cove;
 
 // A short-lived, non-activating top-level surface. DWM paints live content directly
 // into the card bounds; no screen capture, frame polling or image cache is involved.
-internal sealed class DockPreview : Form
+internal sealed partial class DockPreview : Form
 {
     [StructLayout(LayoutKind.Sequential)]
     private struct Box { public int Left, Top, Right, Bottom; }
@@ -23,13 +23,20 @@ internal sealed class DockPreview : Form
     [DllImport("dwmapi")] private static extern int DwmUpdateThumbnailProperties(nint id, in Thumbnail properties);
 
     private readonly Scene scene;
-    private readonly DockApp app;
-    private readonly Action<int> choose;
+    private DockApp app;
+    internal DockApp App => app;
+    private readonly Action<DockApp, int> choose;
+    private readonly Action<AppWindow> closeWindow;
     private readonly float scale;
-    private readonly int count, slots, side, cardWidth, cardHeight;
+    private readonly int cardWidth, cardHeight;
+    private int count => app.IsGroup ? app.Members.Length : app.Windows.Count;
+    private int slots => Math.Min(count, thumbnails.Length);
+    private int side => Px(count > slots ? 27 : 6);
     private readonly string[] titles;
     private readonly nint[] thumbnails;
-    private int offset, hot = -1;
+    private int offset;
+    private readonly record struct Target(int Slot, bool Close = false);
+    private Target hot = new(-1), pressed = new(-1);
     private const int Previous = -2, Next = -3;
 
     protected override bool ShowWithoutActivation => true;
@@ -51,11 +58,13 @@ internal sealed class DockPreview : Form
 
     private int Px(float value) => (int)MathF.Round(value * scale);
 
-    internal DockPreview(Scene scene, DockApp app, Point anchor, Action<int> choose)
+    internal DockPreview(Scene scene, DockApp app, Point anchor, Action<DockApp, int> choose,
+        Action<AppWindow> closeWindow)
     {
         this.scene = scene;
         this.app = app;
         this.choose = choose;
+        this.closeWindow = closeWindow;
         scale = scene.Scale;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
@@ -64,13 +73,17 @@ internal sealed class DockPreview : Form
         DoubleBuffered = true;
         BackColor = Color.FromArgb(28, 37, 54);
         var work = Screen.FromPoint(anchor).WorkingArea;
-        count = app.IsGroup ? app.Members.Length : app.Windows.Count;
         cardWidth = Px(app.IsGroup ? 114 : 194);
         cardHeight = Px(app.IsGroup ? 112 : 142);
-        slots = Math.Min(count, Math.Clamp((work.Width - Px(76)) / cardWidth, 1, app.IsGroup ? 7 : 5));
-        side = Px(count > slots ? 27 : 6);
-        thumbnails = new nint[slots];
-        titles = new string[slots];
+        int capacity = Math.Clamp((work.Width - Px(76)) / cardWidth, 1, app.IsGroup ? 7 : 5);
+        thumbnails = new nint[capacity];
+        titles = new string[capacity];
+        PlaceCards(anchor);
+    }
+
+    private void PlaceCards(Point anchor)
+    {
+        var work = Screen.FromPoint(anchor).WorkingArea;
         int width = cardWidth * slots + side * 2, height = cardHeight + Px(12);
         Bounds = new Rectangle(Math.Clamp(anchor.X - width / 2, work.Left, Math.Max(work.Left, work.Right - width)),
             Math.Max(work.Top, anchor.Y - height), width, height);
@@ -83,7 +96,15 @@ internal sealed class DockPreview : Form
     private Rectangle Content(int i)
     {
         var card = Card(i);
-        return new(card.Left + Px(9), card.Top + Px(9), card.Width - Px(18), card.Height - Px(42));
+        // DWM draws over the client canvas. Reserve a title row outside its destination.
+        return new(card.Left + Px(9), card.Top + Px(app.IsGroup ? 9 : 33), card.Width - Px(18), card.Height - Px(42));
+    }
+
+    private Rectangle CloseButton(int i)
+    {
+        if (app.IsGroup || i < 0 || i >= slots || i + offset >= count) return Rectangle.Empty;
+        var card = Card(i);
+        return new(card.Right - Px(36), card.Top + Px(4), Px(29), Px(25));
     }
 
     private nint Attach(AppWindow window, Rectangle bounds)
@@ -109,7 +130,7 @@ internal sealed class DockPreview : Form
 
     private void ReleaseThumbnails()
     {
-        for (int i = 0; i < slots; i++)
+        for (int i = 0; i < thumbnails.Length; i++)
         {
             if (thumbnails[i] != 0) DwmUnregisterThumbnail(thumbnails[i]);
             thumbnails[i] = 0;
@@ -118,6 +139,7 @@ internal sealed class DockPreview : Form
 
     private void BindPage()
     {
+        pressed = hot = new(-1);
         ReleaseThumbnails();
         for (int i = 0; i < slots && i + offset < count; i++)
         {
@@ -131,6 +153,16 @@ internal sealed class DockPreview : Form
         Invalidate();
     }
 
+    internal void UpdateWindows(DockApp next, Point anchor)
+    {
+        // Only the Shell's refreshed window list can confirm a close. A save
+        // prompt or a cancelled close leaves the original card in place.
+        app = next;
+        offset = Math.Min(offset, (count - 1) / slots * slots);
+        PlaceCards(anchor);
+        BindPage();
+    }
+
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
@@ -142,32 +174,53 @@ internal sealed class DockPreview : Form
         base.OnHandleDestroyed(e);
     }
 
-    private int Hit(Point p)
+    private Target Hit(Point p)
     {
-        if (!ClientRectangle.Contains(p)) return -1;
-        if (p.X < side) return offset > 0 ? Previous : -1;
-        if (p.X >= ClientSize.Width - side) return offset + slots < count ? Next : -1;
+        if (!ClientRectangle.Contains(p)) return new(-1);
+        if (p.X < side) return new(offset > 0 ? Previous : -1);
+        if (p.X >= ClientSize.Width - side) return new(offset + slots < count ? Next : -1);
         int card = (p.X - side) / cardWidth;
-        return offset + card < count ? card : -1;
+        if (offset + card >= count || !Card(card).Contains(p)) return new(-1);
+        return new(card, CloseButton(card).Contains(p));
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        int target = Hit(e.Location);
+        var target = Hit(e.Location);
         if (hot == target) return;
         hot = target;
-        Cursor = hot == -1 ? Cursors.Default : Cursors.Hand;
+        Cursor = hot.Slot == -1 ? Cursors.Default : Cursors.Hand;
         Invalidate();
     }
-    protected override void OnMouseClick(MouseEventArgs e)
+    protected override void OnMouseLeave(EventArgs e)
     {
+        base.OnMouseLeave(e);
+        hot = new(-1);
+        Invalidate();
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        pressed = e.Button == MouseButtons.Left && e.Clicks == 1 ? Hit(e.Location) : new(-1);
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
         if (e.Button != MouseButtons.Left) return;
-        int card = Hit(e.Location);
-        if (card >= 0) { choose(offset + card); return; }
-        if (card == -1) return;
-        offset += card == Previous ? -slots : slots;
-        hot = -1;
+        var target = pressed;
+        pressed = new(-1);
+        if (target.Slot == -1 || target != Hit(e.Location)) return;
+        if (target.Slot >= 0)
+        {
+            int index = offset + target.Slot;
+            if (target.Close) closeWindow(app.Windows[index]);
+            else choose(app, index);
+            return;
+        }
+        offset += target.Slot == Previous ? -slots : slots;
         BindPage();
     }
 
@@ -184,15 +237,33 @@ internal sealed class DockPreview : Form
             var card = Card(i);
             var inner = Content(i);
             Glass.Fill(g, Rectangle.Inflate(card, -Px(2), 0), Px(12),
-                hot == i ? Color.FromArgb(63, 103, 164) : Color.FromArgb(43, 54, 73));
+                hot.Slot == i ? Color.FromArgb(63, 103, 164) : Color.FromArgb(43, 54, 73));
             if (thumbnails[i] == 0)
             {
                 float d = Px(app.IsGroup ? 57 : 48);
                 scene.DrawApp(g, app.IsGroup ? app.Members[i + offset] : app,
                     new(inner.X + (inner.Width - d) / 2, inner.Y + (inner.Height - d) / 2, d, d));
             }
-            var label = new Rectangle(inner.Left, inner.Bottom, inner.Width, Px(31));
-            TextRenderer.DrawText(g, titles[i], font, label, Color.White, style);
+            if (app.IsGroup)
+            {
+                var label = new Rectangle(inner.Left, inner.Bottom, inner.Width, Px(31));
+                TextRenderer.DrawText(g, titles[i], font, label, Color.White, style);
+                continue;
+            }
+            var button = CloseButton(i);
+            var icon = new Rectangle(inner.Left + Px(3), card.Top + Px(8.5f), Px(16), Px(16));
+            scene.DrawApp(g, app, icon);
+            var title = Rectangle.FromLTRB(icon.Right + Px(6), card.Top, button.Left - Px(3), inner.Top);
+            TextRenderer.DrawText(g, titles[i], font, title, Color.White,
+                (style & ~TextFormatFlags.HorizontalCenter) | TextFormatFlags.NoPadding);
+            bool active = hot == new Target(i, true);
+            if (active) Glass.Fill(g, button, Px(6), Color.FromArgb(200, 42, 53));
+            float cx = button.X + (button.Width - 1) * .5f, cy = button.Y + (button.Height - 1) * .5f;
+            float r = 4 * scale;
+            using var pen = new Pen(active ? Color.White : Color.FromArgb(223, 232, 246), 1.35f * scale)
+                { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLine(pen, cx - r, cy - r, cx + r, cy + r);
+            g.DrawLine(pen, cx - r, cy + r, cx + r, cy - r);
         }
         if (count <= slots) return;
         using var arrows = new Font("Segoe UI", 22 * scale, GraphicsUnit.Pixel);

@@ -102,7 +102,8 @@ internal sealed partial class PreviewWindow
 
     private void HighlightHeader(Command cmd, bool refresh = false)
     {
-        var value = Scene.IsStatus(cmd) || cmd is Command.Clock or Command.Media || Scene.IsTransport(cmd)
+        var value = Scene.IsStatus(cmd) || cmd is Command.Clock or Command.Media or Command.Tray ||
+            Scene.IsTransport(cmd) || Scene.IsTrayIcon(cmd)
             ? cmd : Command.None;
         if (value == scene.Highlight && !refresh) return;
         scene.Highlight = value;
@@ -138,6 +139,11 @@ internal sealed partial class PreviewWindow
     {
         if (!Ready || Suspended || e.Delta == 0) return;
         var hit = scene.Hit(e.Location);
+        if (scene.State.Panel == Pane.Tray && scene.PopupSurface.Contains(e.Location))
+        {
+            Run(e.Delta > 0 ? Command.TrayPrevious : Command.TrayNext);
+            return;
+        }
         if (scene.VolumeAt(e.Location) != null || hit is Command.Volume or Command.SystemVolume or Command.Quiet or Command.Louder or Command.Mute)
         {
             SetSound(Math.Sign(e.Delta) * 2);
@@ -210,34 +216,5 @@ internal sealed partial class PreviewWindow
         }
         else Notice("窗口已关闭或 Windows 拒绝切换。");
         feed?.Request();
-    }
-
-    private void ShowAppMenu(DockApp app, Point at)
-    {
-        var menu = new ContextMenuStrip();
-        menu.Items.Add(app.Name.Replace("&", "&&") +
-            (app.IsGroup ? "   ·   应用组" : app.Pin != null ? "   ·   已固定" : "   ·   运行中")).Enabled = false;
-        menu.Items.Add(new ToolStripSeparator());
-        foreach (var member in app.Members)
-            menu.Items.Add(member.Name.Replace("&", "&&"), null, (_, _) => SelectDockApp(member, false));
-        int i = 0;
-        foreach (var window in app.Windows)
-        {
-            string label = RunningApps.Caption(window);
-            if (label.Length > 52) label = label[..51] + "…";
-            if (label.Length == 0 || app.Windows.Count == 1) label = "切换到窗口" + (app.Windows.Count > 1 ? " " + (i + 1) : "");
-            menu.Items.Add(label.Replace("&", "&&"), null, (_, _) => SwitchWindow(window));
-            i++;
-        }
-        if (app.Pin is { } link)
-            menu.Items.Add(app.Running ? "再次启动" : "打开", null, (_, _) => Launch(link));
-        if (scene.Arrangement.Customized)
-        {
-            menu.Items.Add(new ToolStripSeparator());
-            if (scene.Arrangement.Grouped(app))
-                menu.Items.Add("解散应用组", null, (_, _) => { scene.Arrangement.Split(app); SaveArrangement(); });
-            menu.Items.Add("恢复系统顺序并解散所有组", null, (_, _) => { scene.Arrangement.Reset(); SaveArrangement(); });
-        }
-        ShowMenu(menu, new Point(Math.Clamp(at.X, 0, ClientSize.Width), Math.Clamp(at.Y, 0, ClientSize.Height)));
     }
 }

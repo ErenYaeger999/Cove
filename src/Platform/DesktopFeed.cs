@@ -10,6 +10,7 @@ internal sealed class DesktopFeed : IDisposable
     private readonly object gate = new();
     private readonly Action<DockApp[], Dictionary<string, Bitmap>> deliver;
     private bool stop, reread;
+    private Action? readRecent;
     private readonly FileSystemWatcher? watcher;
     private DockApp[] previous = [];
     private IReadOnlyList<AppLink> pins = [];
@@ -49,6 +50,16 @@ internal sealed class DesktopFeed : IDisposable
         }
     }
 
+    internal void RequestRecent(DockApp app, Action<IReadOnlyList<string>> done)
+    {
+        lock (gate)
+        {
+            if (stop) return;
+            readRecent = () => done(DockRecent.Read(app));
+            wake.Set();
+        }
+    }
+
     private void Work()
     {
         using (wake)
@@ -56,18 +67,23 @@ internal sealed class DesktopFeed : IDisposable
             {
                 wake.WaitOne();
                 bool load;
+                Action? recent;
                 lock (gate)
                 {
                     if (stop) return;
+                    recent = readRecent;
+                    readRecent = null;
                     load = reread;
                     reread = false;
                 }
                 var images = new Dictionary<string, Bitmap>();
                 try
                 {
+                    try { recent?.Invoke(); }
+                    catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex.GetType().Name); }
                     if (load)
                     {
-                        try { pins = TaskbarPins.Read(); }
+                        try { pins = DockPins.Read(TaskbarPins.Read()); }
                         catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex.GetType().Name); }
                     }
                     var next = DockModel.Group(pins, RunningApps.Read(), previous);

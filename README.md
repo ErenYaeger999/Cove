@@ -12,9 +12,12 @@ Windows 11 上的轻量桌面程序坞、状态栏和快捷控制中心。默认
 | --- | --- |
 | Dock 显隐 | 默认常显，距底边 6 DIP。打开「桌面 → 自动隐藏 Dock」后，把指针停在工作区底边即可唤出。Windows 任务栏常驻时停在它的上沿。全屏时禁止边缘唤出 |
 | 设置和退出 | 单击 Dock 右起第二枚蓝紫色图标或 Cove 托盘图标。在「桌面」页切换窗口与桌面模式、多屏、自动隐藏、登录启动和隐藏 Windows 任务栏。右键 Dock 设置图标可直接恢复系统任务栏 |
-| 窗口与分组 | 悬停约 350 毫秒预览，单击切换或还原，再点前台单窗口应用可最小化。多窗口展开卡片。中键请求再开实例，右键查看菜单 |
+| 窗口与分组 | 悬停约 350 毫秒预览，点卡片切换窗口，点卡片右上角的「×」只关闭该窗口。再点前台单窗口应用可最小化。中键请求再开实例 |
+| 应用右键菜单 | 点应用名启动应用。可固定到 Dock、取消固定、切换或关闭窗口。选「显示更多选项」或按 Shift + 右键打开 Windows 原生菜单。键盘选中 Dock 应用后可按 Shift + F10 打开应用菜单 |
 | 排序、合并、文件 | 把应用拖到另一个图标松手调整顺序，停留约 520 毫秒后松手成组。右键可解散或恢复系统顺序。把文件拖到支持的应用图标，可交由该应用打开 |
 | 顶栏媒体 | 在顶栏右侧、输入法图标左边直接切歌、播放或暂停。悬停标题查看曲名与艺人，单击打开快捷设置。不支持的按键置灰，Windows 无当前媒体会话时只显示「媒体」入口 |
+| 顶栏常显 | 开启「显示顶部状态栏」后，鼠标移入、窗口贴顶或最大化都不会收起顶栏。空白处可直接点到下层窗口。按钮挡住标签页时，按住 Shift 移入顶栏即可穿透点击。无边框全屏时顶栏会覆盖内容上沿，Dock 收起。独占全屏和其他置顶窗口可能遮住顶栏 |
+| 后台应用 | 隐藏 Windows 任务栏后，点顶栏右侧媒体和输入法之间的箭头，或右键 Dock 设置图标选「后台应用」。悬停查看状态，单击、双击、中键和右键交给原应用。点图钉或 Alt + 单击可固定到顶栏，最多 3 个。拖动排序，滚轮翻页 |
 | 快捷设置 | 单击右上角状态图标。可选输出设备、单独调节应用音量和静音、调节当前屏幕亮度、控制当前媒体。用「编辑」从十个入口中选四个，选中已在别处的入口会交换位置 |
 | 外观和壁纸 | 「外观」切换液态、磨砂、纯色。关闭过渡动画可停用随动反光。「壁纸」页可手动选择图片、恢复跟随系统，或进入 Windows 背景设置 |
 | 键盘 | Cove 获焦时，F2 设置、F3 快捷设置、F5 刷新、Ctrl + O 选图。Tab 或方向键移动焦点，回车确认，Esc 收起。没有注册全局搜索热键 |
@@ -23,9 +26,15 @@ Windows 11 上的轻量桌面程序坞、状态栏和快捷控制中心。默认
 
 独立桌面下，Dock 和面板透出实际下层窗口。Windows「设置 → 个性化 → 颜色 → 透明效果」开启且系统允许时，使用系统合成的实时模糊。关闭时使用较浓的半透明底，复杂文字背景可选「磨砂」或「纯色」。Cove 不改系统透明设置，不截取窗口内容。手选壁纸用于窗口预览、设置页缩略图与顶栏字色，不替换系统壁纸。
 
-个人配置保存在 `%LOCALAPPDATA%\Cove\`，含所选壁纸路径、外观、Dock 排序与快捷按钮布局。窗口缩略图由 DWM 按需显示，不保存缩略图。应用分组与固定顺序取决于 Windows 可读记录，Cove 的自定义排列不回写系统任务栏。
+个人配置保存在 `%LOCALAPPDATA%\Cove\`，含所选壁纸路径、外观、Dock 固定项与排序、快捷按钮布局。窗口缩略图由 DWM 按需显示，不保存缩略图。
+
+**Dock 固定项** 默认跟随 Windows 任务栏。菜单里的「固定到 Dock」和「从 Dock 取消固定」只影响 Cove。取消固定后，运行中的应用仍会显示到窗口关闭。要找回不再显示的系统固定项，可右键 Dock 设置图标，选「恢复在 Dock 隐藏的系统固定项」。
+
+**最近与常用** 仅在 Windows 提供可用记录时显示，最多列出 4 个本地文档或媒体文件，Cove 不保存历史。应用自定义任务和用户在跳转列表里固定的文档不会同步。「显示更多选项」打开对应快捷方式、程序或已注册应用的系统菜单，具体操作由 Windows 提供。
 
 **只显示 Cove 的 Dock** 时，右键 Dock 的设置图标，选「隐藏 Windows 任务栏」。这个偏好会保存。Windows 任务栏和系统托盘会一起收起。可在同一菜单选「恢复 Windows 任务栏」，也可从程序目录运行 `Cove.exe --restore-taskbar`。切换到窗口预览或退出时会尝试恢复之前的系统状态。只有开启隐藏时才需要额外的守护进程。若两个进程同时终止，可用上述恢复命令处理。
+
+**托盘兼容性**　Cove 会在任务栏隐藏稳定后请求应用重新登记图标。可以用 `Cove.exe --tray` 打开面板，右键顶栏箭头可刷新或取消全部固定。部分先启动、以管理员权限运行或未重新登记的应用可能缺失或不响应，可右键顶栏箭头选择「刷新托盘图标」。各屏幕共用 `tray.json` 中的固定项和顺序，图标和状态文字仅在内存中使用。
 
 ## 在本机测到了什么
 
@@ -56,7 +65,11 @@ pwsh -NoProfile -File .\build.ps1 -Package
 
 ## 引用与参考
 
+应用菜单参考 Microsoft 的 [Jump List 最近和常用项目](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-iapplicationdocumentlists)和 [Shell 上下文菜单](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-icontextmenu)。
+
 顶栏及 Dock 占位参考 [Windows AppBar 规范](https://learn.microsoft.com/en-us/windows/win32/shell/application-desktop-toolbars)、[Muelle 分边预留](https://github.com/crafter-station/Muelle/blob/a7d8a99a2c4dad33764e89f19758f38f091c4176/crates/muelle-shell/src/appbar.rs#L79-L139)与[自动隐藏处理](https://github.com/crafter-station/Muelle/blob/a7d8a99a2c4dad33764e89f19758f38f091c4176/apps/dock/src/app/rendering.rs#L527-L542)。桌面玻璃参考 [YASB 的独立背景层](https://github.com/amnweb/yasb/blob/main/src/core/utils/win32/composition.py#L224-L283)、[Windows 背景画刷](https://learn.microsoft.com/en-us/uwp/api/windows.ui.composition.compositor.createhostbackdropbrush)和[系统透明效果检测](https://learn.microsoft.com/en-us/uwp/api/windows.ui.viewmanagement.uisettings.advancedeffectsenabled)。
+
+托盘设计参考 [YASB 的折叠网格](https://github.com/amnweb/yasb/wiki/%28Widget%29-Systray)、[Seelen UI 的独立图钉和鼠标操作](https://github.com/eythaann/Seelen-UI/blob/v2.8.12/src/ui/svelte/system-tray/TrayEntry.svelte)。通知区域的消息处理参考 [Zebar systray-util](https://github.com/glzr-io/zebar/blob/main/crates/systray-util/README.md)、[ManagedShell TrayService](https://github.com/cairoshell/ManagedShell/blob/master/src/ManagedShell.WindowsTray/TrayService.cs) 和 [Microsoft 的图标回调文档](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/ns-shellapi-notifyicondataw)。
 
 以下为设计参考与源码查阅记录，核对日期为 2026-12-12。样机自行实现交互、材质和图标绘制，没有打包三个参考项目的可执行文件、壁纸、图标或着色器。三者的作者数据均与 Cove 本机数据分开记录。
 

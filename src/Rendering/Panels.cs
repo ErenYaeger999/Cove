@@ -38,6 +38,18 @@ internal sealed partial class Scene
                     refresh = true;
                     break;
                 case Command.Clock: State.Show(Pane.Calendar); break;
+                case Command.Tray:
+                    trayPage = 0;
+                    trayHover = Command.None;
+                    State.Show(Pane.Tray);
+                    refresh = true;
+                    break;
+                case Command.TrayPrevious or Command.TrayNext:
+                    if (State.Panel != Pane.Tray || State.Reveal.Target == 0) return;
+                    trayPage = Math.Clamp(trayPage + (command == Command.TrayNext ? 1 : -1), 0, TrayPages - 1);
+                    trayHover = Command.None;
+                    refresh = true;
+                    break;
                 case Command.More:
                     appPage = Math.Min(VisibleApps / 8, PageCount - 1);
                     if (State.Panel != Pane.Apps || State.Reveal.Target == 0) State.Show(Pane.Apps, 0);
@@ -86,10 +98,11 @@ internal sealed partial class Scene
     internal Command Hit(Point pixel)
     {
         float x = pixel.X / Scale, y = pixel.Y / Scale;
-        if (State.MenuBar && HeaderReveal.Value == 1 && y >= 0 && y < HeaderHeight)
+        if (State.MenuBar && y >= 0 && y < HeaderHeight)
         {
             if (x >= 12 && x < 104) return Command.About;
             if (MediaStrip.Contains(x, y)) return MediaHit(x);
+            if (TrayStrip.Contains(x, y)) return TrayHeaderHit(x);
             for (Command cmd = Command.Input; cmd <= Command.Clock; cmd++) if (Hotspot(cmd).Contains(x, y)) return cmd;
         }
         int icon = DockReveal.Value == 1 ? State.IndexAt(x, y) : -1;
@@ -165,6 +178,7 @@ internal sealed partial class Scene
         {
             Pane.Wallpaper or Pane.Appearance or Pane.Desktop => 402,
             Pane.Controls => 444,
+            Pane.Tray => TrayPanelHeight,
             Pane.Apps => 326,
             Pane.Calendar => 350,
             Pane.Info => 204,
@@ -174,21 +188,26 @@ internal sealed partial class Scene
         float x = Math.Clamp(anchor - w / 2, 26, State.Width - w - 26);
         float y = State.Dock.Top - 50 - h;
         if (FromTop) { x = State.Width - w - 14; y = 48; }
+        if (pane == Pane.Tray && State.MenuBar)
+            x = Math.Clamp(TrayStrip.Right - TrayPitch / 2 - w / 2, 14, State.Width - w - 14);
         panelArea = Physical(new(x, y, w, h));
         if (IsSettings(pane))
         {
             settingsGlass ??= BakePopup();
             panel = (Bitmap)settingsGlass.Clone();
         }
-        else if (pane == Pane.Controls)
+        else if (pane is Pane.Controls or Pane.Tray)
         {
-            if (controlsGlass != null && controlsGlass.Height != panelArea.Height + Padding * 2)
+            ref var glass = ref (pane == Pane.Tray ? ref trayGlass : ref controlsGlass);
+            if (glass != null && (glass.Height != panelArea.Height + Padding * 2 ||
+                (pane == Pane.Tray && !Options.Desktop && trayOrigin != panelArea.Location)))
             {
-                controlsGlass.Dispose();
-                controlsGlass = null;
+                glass.Dispose();
+                glass = null;
             }
-            controlsGlass ??= BakePopup();
-            panel = (Bitmap)controlsGlass.Clone();
+            if (pane == Pane.Tray) trayOrigin = panelArea.Location;
+            glass ??= BakePopup();
+            panel = (Bitmap)glass.Clone();
         }
         else panel = BakePopup();
         using var g = Graphics.FromImage(panel);
@@ -245,6 +264,7 @@ internal sealed partial class Scene
             {
                 Pane.Apps => "启动台",
                 Pane.Controls => "快捷设置",
+                Pane.Tray => "后台应用",
                 Pane.Calendar => DateTime.Today.ToString("yyyy 年 M 月"),
                 Pane.Info => "窗口预览",
                 _ => "Cove"
@@ -290,6 +310,7 @@ internal sealed partial class Scene
                 Button(new(22, 344, 318, 38), "Windows 背景设置   ↗", Command.Personalize);
                 break;
             case Pane.Controls: DrawControls(g); break;
+            case Pane.Tray: DrawTray(g); break;
             case Pane.Apps:
                 if (live) { DrawLauncher(g); break; }
                 for (int i = 1; i <= 8; i++)
@@ -351,6 +372,7 @@ internal sealed partial class Scene
             g.DrawImageUnscaled(panel!, origin);
             PanelReflections(g);
         }
+        if (builtPane == Pane.Tray) DrawTrayHover(g, t);
         if (keyboard >= 0 && t == 1)
         {
             var area = Physical(buttons[keyboard].rect);

@@ -49,7 +49,7 @@ internal sealed class TaskbarLease : IDisposable
             { UseShellExecute = false, CreateNoWindow = true });
             if (guard != null)
             {
-                for (int i = 0; i < 40 && !guard.HasExited; i++)
+                for (int i = 0; i < 75 && !guard.HasExited; i++)
                     if (ready.WaitOne(100)) return !guard.HasExited;
             }
         }
@@ -183,7 +183,9 @@ internal sealed class TaskbarLease : IDisposable
             // Reclaim the work area first. Auto-hide alone still leaves an edge
             // that competes with Cove when the pointer reaches the bottom.
             if (!autoHide && AutoHide(true) != true) return false;
-            for (int i = 0; i < 12; i++)
+            // Explorer can show either bar again during the transition. Give
+            // both displays time to converge before deciding recovery is needed.
+            for (int i = 0; i < 48; i++)
             {
                 if (HideVisible()) return true;
                 Thread.Sleep(50);

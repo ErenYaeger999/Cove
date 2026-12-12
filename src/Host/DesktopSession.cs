@@ -10,8 +10,10 @@ internal sealed partial class DesktopSession : ApplicationContext
     private const string Instance = @"Local\Cove.Desktop.0";
     private readonly EventWaitHandle activate = new(false, EventResetMode.AutoReset, Instance + ".Settings");
     private readonly EventWaitHandle controls = new(false, EventResetMode.AutoReset, Instance + ".Controls");
+    private readonly EventWaitHandle trayOpen = new(false, EventResetMode.AutoReset, Instance + ".Tray");
     private readonly EventWaitHandle restore = new(false, EventResetMode.AutoReset, Instance + ".Restore");
-    private readonly RegisteredWaitHandle settingsWatch, controlsWatch, restoreWatch;
+    private readonly RegisteredWaitHandle settingsWatch, controlsWatch, restoreWatch, trayWatch;
+    internal SystemTray? SystemTray { get; private set; }
     private readonly List<PreviewWindow> windows = [];
     private readonly TaskbarLease taskbar = new();
     internal readonly DesktopComposition Composition = new();
@@ -30,7 +32,7 @@ internal sealed partial class DesktopSession : ApplicationContext
         if (!fresh)
         {
             if (mode != "--startup" && EventWaitHandle.TryOpenExisting(
-                Instance + (mode switch { "--controls" => ".Controls", "--restore-taskbar" => ".Restore", _ => ".Settings" }), out var signal))
+                Instance + (mode switch { "--controls" => ".Controls", "--tray" => ".Tray", "--restore-taskbar" => ".Restore", _ => ".Settings" }), out var signal))
             {
                 using (signal) signal.Set();
             }
@@ -86,6 +88,7 @@ internal sealed partial class DesktopSession : ApplicationContext
         SystemEvents.PowerModeChanged += PowerChanged;
         settingsWatch = Watch(activate, Command.Settings);
         controlsWatch = Watch(controls, Command.Network);
+        trayWatch = Watch(trayOpen, Command.Tray);
         restoreWatch = ThreadPool.RegisterWaitForSingleObject(restore, (_, _) => Post(() =>
         {
             if (options.HideTaskbar) Change(Command.TaskbarHide, null);
@@ -93,16 +96,31 @@ internal sealed partial class DesktopSession : ApplicationContext
         UpdateLease();
         Rebuild();
         if (mode == "--controls") Post(() => Open(Command.Network));
+        if (mode == "--tray") Post(() => Open(Command.Tray));
     }
 
     private void UpdateLease()
     {
-        if (!options.Desktop || !options.HideTaskbar) taskbar.Dispose();
+        if (!options.Desktop || !options.HideTaskbar)
+        {
+            StopSystemTray();
+            taskbar.Dispose();
+        }
         else if (!taskbar.Acquire(options.AllScreens))
         {
+            StopSystemTray();
             options = options with { HideTaskbar = false };
             Warning("未能确认恢复机制或自动隐藏状态，已保留系统任务栏。");
         }
+    }
+
+    private void StopSystemTray()
+    {
+        if (SystemTray == null) return;
+        if (!exiting)
+            foreach (var window in windows) window.ReceiveTray([], true);
+        SystemTray.Dispose();
+        SystemTray = null;
     }
 
     private void Warning(string message) => tray.ShowBalloonTip(3500, "Cove", message, ToolTipIcon.Info);
@@ -138,6 +156,19 @@ internal sealed partial class DesktopSession : ApplicationContext
             if (checkOnly && lastLayout.SequenceEqual(layout)) return;
             lastLayout = layout;
             CloseWindows();
+            if (options.Desktop && options.HideTaskbar)
+                SystemTray ??= new SystemTray(Post, (items, header) =>
+                {
+                    foreach (var view in windows) view.ReceiveTray(items, header);
+                }, () =>
+                {
+                    if (!options.HideTaskbar) return;
+                    StopSystemTray();
+                    taskbar.Dispose();
+                    options = options with { HideTaskbar = false };
+                    Rebuild();
+                    Warning("未能启动托盘，已为本次运行恢复 Windows 任务栏。");
+                });
             foreach (var screen in layout)
             {
                 var window = new PreviewWindow(this, options, screen.Display, screen.Area);
@@ -145,6 +176,7 @@ internal sealed partial class DesktopSession : ApplicationContext
                 windows.Add(window);
                 window.Show();
                 window.ReceiveMedia(CurrentTrack);
+                if (SystemTray != null) window.ReceiveTray(SystemTray.Items, true);
             }
             SyncMedia();
             if (reopen) Open(Command.Desktop);
@@ -165,6 +197,7 @@ internal sealed partial class DesktopSession : ApplicationContext
 
     private void Open(Command command)
     {
+        if (command == Command.Tray && SystemTray == null) command = Command.Desktop;
         var owner = windows.FirstOrDefault(w => w.Bounds.Contains(Cursor.Position)) ?? windows.FirstOrDefault();
         owner?.OpenFromTray(command);
     }
@@ -215,6 +248,7 @@ internal sealed partial class DesktopSession : ApplicationContext
         if (exiting) return;
         exiting = true;
         tray.Visible = false;
+        StopSystemTray();
         ClearLayout();
         taskbar.Dispose();
         CloseWindows();
@@ -233,10 +267,13 @@ internal sealed partial class DesktopSession : ApplicationContext
             media?.Dispose();
             media = null;
             controlsWatch.Unregister(null);
+            trayWatch.Unregister(null);
             restoreWatch.Unregister(null);
             activate.Dispose();
             controls.Dispose();
+            trayOpen.Dispose();
             restore.Dispose();
+            StopSystemTray();
             ClearLayout();
             displays.Dispose();
             taskbar.Dispose();

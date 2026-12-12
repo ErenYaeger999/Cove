@@ -98,6 +98,14 @@ internal static partial class Glass
         return (Saturate(shine), shade);
     }
 
+    // Invert source-over so all three nested regions follow the same fade.
+    // Otherwise the centre flashes opaque halfway through opening a panel.
+    internal static (float Edge, float Bevel, float Centre) BackdropBands(float opacity)
+    {
+        float edge = .23f * opacity, bevel = .646f * opacity, centre = .988f * opacity;
+        return (edge, (bevel - edge) / (1 - edge), (centre - bevel) / (1 - bevel));
+    }
+
     // Desktop tint, inner bevel and glints are cached in premultiplied alpha.
     // Only DWM sees the live image. A denser tint preserves contrast without blur.
     internal static unsafe Bitmap Coating(Size size, float radius, float scale, Finish finish, bool panel, bool blur)
@@ -105,7 +113,7 @@ internal static partial class Glass
         float hw = size.Width * .5f, hh = size.Height * .5f;
         float r = Math.Min(radius, Math.Min(hw, hh));
         bool frost = finish == Finish.Frost;
-        float body = panel ? (frost ? .83f : .62f) : (frost ? .58f : .26f);
+        float body = panel ? (frost ? .83f : .455f) : (frost ? .58f : .135f);
         if (!blur) body = panel ? (frost ? .92f : .79f) : (frost ? .68f : .41f);
         float band = (panel ? 19 : 13) * scale;
         var tint = new Vector3(255, 248, 244);
@@ -125,10 +133,29 @@ internal static partial class Glass
                     float k = Saturate(1 - d / band);
                     var (shine, shade) = k > 0 ? Rim(d, nx, ny, k, scale) : (0f, 0f);
                     if (frost) { shine *= .62f; shade *= .36f; }
-                    float baseAlpha = (body + .075f * sky * sky) * (1 - .43f * k * k);
+                    float veil = 1 - .43f * k * k;
+                    var reflection = new Vector3(255);
+                    if (!frost && blur && k > 0)
+                    {
+                        // Use the same optical falloff as the wallpaper lens. The
+                        // substrate stays live, so glints contain no scene pixels.
+                        float focus = k * k * (3 - 2 * k);
+                        veil = 1 - .89f * focus;
+                        float z = Math.Max(0, d / scale);
+                        float key = -(nx * .56f + ny * .83f);
+                        float crest = Saturate(1 - Math.Abs(z - 1.15f) / 1.2f);
+                        float arc = Saturate(1 - Math.Abs(z - (panel ? 8f : 5.8f)) / (panel ? 6.8f : 4.4f));
+                        float glint = Saturate(.5f + .5f * key);
+                        shine = Saturate(shine + (.23f + .36f * glint) * crest * crest
+                            + (.11f + .21f * (1 - glint)) * arc * arc);
+                        shade = Saturate(.96f * shade + .08f * focus * (1 - crest));
+                        reflection = Vector3.Lerp(new Vector3(255, 242, 211),
+                            new Vector3(225, 248, 255), glint);
+                    }
+                    float baseAlpha = (body + .075f * sky * sky) * veil;
                     float transmission = (1 - shine) * (1 - shade);
                     float alpha = 1 - transmission * (1 - baseAlpha);
-                    var rgb = (tint * (baseAlpha * transmission) + new Vector3(255 * shine)) * coverage;
+                    var rgb = (tint * (baseAlpha * transmission) + reflection * shine) * coverage;
                     row[0] = Byte(rgb.X); row[1] = Byte(rgb.Y); row[2] = Byte(rgb.Z); row[3] = Byte(alpha * coverage * 255);
                 }
             }

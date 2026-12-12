@@ -11,7 +11,7 @@ internal sealed partial class Scene
     internal QuickStatus Details { get; private set; } = new();
     internal QuickTile[] Tiles { get; private set; } = Quick.Defaults;
     internal Rectangle HeaderDirty => new(0, 0, Wall.Width, (int)Math.Ceiling(36 * Scale));
-    private bool FromTop => builtPane == Pane.Controls || (builtPane == Pane.Calendar && builtIndex < 0);
+    internal bool FromTop => builtPane is Pane.Controls or Pane.Tray || (builtPane == Pane.Calendar && builtIndex < 0);
     private float SlideDistance => FromTop ? -13 : Lift;
     internal bool SetStatus(StatusSnapshot value)
     {
@@ -161,6 +161,8 @@ internal sealed partial class Scene
         Command.Network => !Status.Connected ? "网络未连接" : Status.Wireless ? "无线网络已连接" : "有线网络已连接",
         Command.Volume => Status.VolumePercent is int level ? (Status.Muted ? "已静音  " : "音量  ") + level + "%" : "声音设置",
         Command.Clock => "打开日历",
+        Command.Tray => "后台应用",
+        _ when IsTrayIcon(command) => TrayTarget(command)?.Tooltip ?? "",
         Command.Media => headerTrack is not { } t ? "打开快捷设置 · 暂无播放内容" :
             t.Artist.Length > 0 ? $"{t.Title} · {t.Artist}" : t.Title,
         Quick.Previous => "上一首",

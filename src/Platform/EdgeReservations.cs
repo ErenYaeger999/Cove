@@ -106,6 +106,7 @@ internal sealed class EdgeReservations : IDisposable
         internal Rectangle Bounds { get; private set; }
         private Rectangle proposal;
         private bool registered;
+        private nint registeredTray;
 
         private AppBarData Request() => new()
         {
@@ -117,6 +118,7 @@ internal sealed class EdgeReservations : IDisposable
         {
             if (!registered) return;
             registered = false;
+            registeredTray = 0;
             Bounds = proposal = Rectangle.Empty;
             var data = Request();
             SHAppBarMessage(Remove, ref data);
@@ -141,8 +143,12 @@ internal sealed class EdgeReservations : IDisposable
                 catch (Win32Exception) { return false; }
             }
             var data = Request();
-            if (!registered && SHAppBarMessage(New, ref data) == 0) return false;
-            registered = true;
+            if (!registered)
+            {
+                if (SHAppBarMessage(New, ref data) == 0) return false;
+                registered = true;
+                registeredTray = TrayBridge.ExplorerTray();
+            }
 
             // Always start with the whole monitor, never the already reduced work area.
             // QUERYPOS subtracts other bars. Reapply our height at the approved edge.
@@ -177,6 +183,10 @@ internal sealed class EdgeReservations : IDisposable
             {
                 if (TaskbarCreated != 0 && m.Msg == TaskbarCreated)
                 {
+                    // Tray clients also use this broadcast to request fresh icons.
+                    // With the same Explorer taskbar our AppBars are still valid.
+                    // Releasing them here would throw away both reserved edges.
+                    if (registered && registeredTray != 0 && registeredTray == TrayBridge.ExplorerTray()) return;
                     owner.restart = true;
                     owner.retries = 0;
                     owner.Schedule();

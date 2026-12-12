@@ -53,13 +53,23 @@ Windows Forms 提供窗口和消息泵，WPF 的图像接口负责调用 WIC，�
 
 独立模式使用 PerMonitorV2，每个目标屏幕有自己的 `WS_EX_LAYERED` 窗口、布局和材质缓存。窗口跟随屏幕工作区。关闭「在所有显示器上显示」后只保留主屏。[DesktopVisibility](../src/Platform/DesktopVisibility.cs) 优先读取前台窗口的 DWM 边框范围，失败时用窗口矩形。程序坞与顶栏分别判断相交。仅当外框和客户区都覆盖整屏（容许边缘 2 像素误差）时抑制边缘唤出。带标题栏或可缩放边框的最大化窗口仍可唤出。客户区无法读取时按边框样式回退，完全模拟无框游戏的自定义窗口仍可能误判。
 
-[DesktopWindow](../src/Host/DesktopWindow.cs) 每屏定时检查前台窗口，常态间隔 550 ms，全屏时为 900 ms。开启自动隐藏后每 65 ms 检查指针，前台几何单独限频。指针在工作区下沿停留至少 90 ms 后唤出 Dock，离开后留出 390 ms。操作面板、预览卡片或拖动时保持展开。顶栏在前台窗口侵入时收起，指针进入顶栏时检查其下方是否有后台应用窗口。没有覆盖浏览器标签的顶边唤出条。全屏优先，立即隐藏两栏并收起面板。
+[DesktopWindow](../src/Host/DesktopWindow.cs) 每屏定时检查前台窗口，常态间隔 550 ms，全屏时为 900 ms。开启自动隐藏后每 65 ms 检查指针，前台几何单独限频。指针在工作区下沿停留至少 90 ms 后唤出 Dock，离开后留出 390 ms。操作面板、预览卡片或拖动时保持展开。全屏仅收起所在屏的 Dock，顶栏由「显示顶部状态栏」控制。切换全屏时只尝试一次不抢焦点的置顶，不持续争抢层级。
+
+顶栏图像和鼠标命中分开提交。全宽顶栏从同一张画布提交到不接收输入的薄分层窗口，主窗口只在左侧入口、媒体、托盘和状态区域保留命中像素。指针位于顶栏时每 70 ms 检查 Shift，按住时整条顶栏允许鼠标穿透。标题变化时重绘顶栏，Dock 动画不更新这个窗口。系统托盘请求应用重新登记图标也会发出 `TaskbarCreated`，处理时核对 Explorer 的任务栏句柄，避免把图标刷新误当作 Explorer 重启。
 
 [DesktopSurface](../src/Platform/DesktopSurface.cs) 让 GDI+ 和内存设备上下文共用一张自顶向下的预乘 Alpha 位图。首次提交整面，后续将重绘区域裁到画布内，先清为透明，再绘制相交图层，最后通过 `UpdateLayeredWindowIndirect` 提交脏矩形。全透明像素允许点击穿透。每屏仍需常驻完整画布，关闭时释放位图、绘图对象与原生句柄。分层窗口提交遇到 Win32 错误时尝试切回窗口预览。
 
 隐藏系统任务栏默认关闭。[TaskbarLease](../src/Platform/TaskbarLease.cs) 由同一可执行文件的 `--taskbar-guard` 进程管理，在改动前将本会话的自动隐藏状态及可见任务栏标识写入 `%LOCALAPPDATA%\Cove\taskbar-<会话号>.json`。先传入主任务栏句柄，通过 `SHAppBarMessage` 释放工作区，再对实际由 Explorer 管理的主、副任务栏调用 `ShowWindowAsync`。关闭多屏时只显式隐藏主屏任务栏，Windows 自带自动隐藏仍是系统级设置。每 1.8 秒复核一次，显示器插拔后重新记录句柄。无法保存恢复信息或确认隐藏时放弃接管。
 
 关闭选项、切回预览、主进程退出时，守护进程还原原先可见的任务栏和自动隐藏状态。两个进程同时停止时无法立即恢复。重新启动可用记录恢复后再应用配置，`--restore-taskbar` 会同时关闭隐藏偏好。窗口操作仅匹配重新枚举的任务栏句柄和 Explorer 进程号。
+
+### 托盘与后台应用
+
+独立桌面成功隐藏 Windows 任务栏后，所有屏幕共用一份 [SystemTray](../src/Platform/SystemTray.cs)。[TrayBridge](../src/Platform/TrayBridge.cs) 用独立 STA 的隐藏窗口接收系统托盘消息，在启动过渡结束后发出一次 `TaskbarCreated`，让运行中的应用重新登记图标。它把通知区域、图标位置查询和 AppBar 数据转给 Explorer，不注入 Explorer。恢复任务栏或切换到预览时先停止接收，再交还任务栏。接收窗口初始化失败时会在本次会话里恢复原生任务栏。
+
+消息使用 Windows 非公开的托盘传输布局。应用可能忽略重新登记，版本升级也可能改变兼容性。右键顶栏箭头可请求刷新。正常运行以事件为主，批量合并短时间内的图标变更，打开面板时顺带清理已退出的窗口。托盘面板的标题和提示取自应用与实时登记数据，图像不会写入配置。对固定图标的更新会重绘顶栏，其他状态仅在面板展开时绘制。
+
+[TrayLayout](../src/Core/TrayLayout.cs) 保存最多 3 个固定项及拖动后的顺序。持久标识优先使用登记 GUID 的摘要，其余取应用标识或路径与图标编号的组合摘要。同一应用多实例会分开显示，但缺少稳定 GUID 时重新启动后的实例顺序可能改变。实际点击按当次登记标识校验，防止已退出的图标把点击转给相邻应用。[TrayActions](../src/Host/TrayActions.cs) 单独处理图钉和拖放，[TrayPanel](../src/Rendering/TrayPanel.cs) 沿用现有玻璃面板和命中机制，每页 16 项，最多展示 200 项。
 
 ## 配置位置
 
@@ -82,8 +92,13 @@ Windows Forms 提供窗口和消息泵，WPF 的图像接口负责调用 WIC，�
 
 ### 程序坞操作
 
+- [DockMenus](../src/Host/DockMenus.cs) 按窗口数和固定状态生成可用操作。[DockContextMenu](../src/Host/DockContextMenu.cs) 以放大后的图标顶边为锚点，在当前屏幕工作区内定位。窗口切换和关闭都复核进程与句柄，关闭只发送 `WM_CLOSE`，应用自行处理保存提示。
+- [DockPins](../src/Platform/DockPins.cs) 在读取系统记录后合并本机设置。取消系统固定项只将标识摘要记入 `DockPins/hidden.json`，仍允许匹配已打开的窗口。用户新增的固定项保存为同目录下以排序标识命名的快捷方式，打包应用额外写入 AppUserModelID。更改后所有显示器重读固定项。
+- [DockRecent](../src/Platform/DockRecent.cs) 仅在打开有明确应用标识的菜单时，由现有 STA 工作线程查询 Shell 自动生成的最近与常用记录。过滤远程路径、重解析点、快捷方式和可执行文件，最多保留四项。结果到达时若菜单已关闭或鼠标正在选择，则放弃更新。打开文档复用文件拖放入口，路径不写入配置。
+- [DockShellMenu](../src/Platform/DockShellMenu.cs) 通过 `IContextMenu` 请求对应对象的系统菜单，转发子菜单和自绘消息。只有用户选择命令后才调用 Shell。此入口与应用的任务栏跳转列表相互独立。
+
 - [DockActions](../src/Host/DockActions.cs) 按应用键核对按下与释放目标。启动固定项使用原快捷方式或 `shell:AppsFolder` 入口，切换或最小化前核对窗口和进程。注册 Shell 通知成功后，`HSHELL_FLASH` 为非前台窗口添加提醒标记，激活或销毁时清除。
-- [DockPreview](../src/Host/DockPreview.cs) 使用不激活的独立窗口。只为当前页注册 DWM 缩略图，翻页或销毁时注销。注册失败时退回图标和标题。应用组先列出成员，选择多窗口成员后再列缩略图。
+- [DockPreview](../src/Host/DockPreview.cs) 使用不激活的独立窗口。只为当前页注册 DWM 缩略图，翻页、更新或销毁时注销。标题和关闭按钮位于缩略图上方，避免被 DWM 覆盖。按下和松开必须在同一目标，翻页或刷新会取消尚未完成的点击。关闭后以系统窗口列表为准，保留其余窗口的相对顺序。应用组先列成员，关闭按钮只出现在具体窗口上。
 - [DockFiles](../src/Host/DockFiles.cs) 只接收有完整路径且存在的文件。桌面程序通过独立参数接收路径，打包应用使用 `ActivateForFile`，资源管理器只定位第一个文件。程序坞不移动原文件。能否打开取决于目标应用。
 
 ## 系统状态与隐私

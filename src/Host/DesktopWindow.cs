@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using Timer = System.Windows.Forms.Timer;
 
 namespace Cove;
@@ -11,7 +12,10 @@ internal sealed partial class PreviewWindow
     private DesktopSurface? layer;
     private DesktopBackdrop? backdrop;
     private readonly Timer revealTimer = new();
-    private long nextGeometry, nextHeaderCheck;
+    private long nextGeometry;
+    private bool passHeader;
+    [DllImport("user32")] private static extern short GetAsyncKeyState(int key);
+    [DllImport("user32")] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int w, int h, uint flags);
     private readonly DockRevealTrigger trigger = new();
     private DesktopVisibility occlusion;
     private bool inDialog;
@@ -75,7 +79,7 @@ internal sealed partial class PreviewWindow
         if (!Visible) Show();
         if (IsDesktop)
         {
-            scene.RevealBars(true, scene.State.MenuBar && !occlusion.HeaderCovered, 1);
+            scene.RevealDock(!occlusion.FullScreen, 1);
             TopMost = true;
         }
         Activate();
@@ -114,7 +118,7 @@ internal sealed partial class PreviewWindow
                     dirty = ClientRectangle;
                 }
             }
-            layer.Present(Handle, scene, dirty);
+            layer.Present(Handle, scene, dirty, Bounds.Location, passHeader);
         }
         catch (Win32Exception) when (IsDesktop)
         {
@@ -169,6 +173,22 @@ internal sealed partial class PreviewWindow
         PresentDesktop(ClientRectangle);
     }
 
+    // The blank part always passes through. Shift also releases the hit
+    // targets over a restored window's caption buttons, without hiding them.
+    private bool UpdateHeaderAccess(Point p)
+    {
+        bool near = scene.State.MenuBar && scene.HeaderDirty.Contains(p);
+        bool pass = near && GetAsyncKeyState(0x10) < 0 && !Capture;
+        if (passHeader != pass)
+        {
+            passHeader = pass;
+            HighlightHeader(Command.None);
+            Invalidate(scene.HeaderDirty);
+        }
+        if (near && revealTimer.Interval > 70) revealTimer.Interval = 70;
+        return near;
+    }
+
     private void EvaluateVisibility(bool initial = false, bool pointerOnly = false)
     {
         if (!IsDesktop || Suspended || stopping || !Ready) return;
@@ -183,18 +203,13 @@ internal sealed partial class PreviewWindow
         bool hold = scene.HasPanel || DockInteractionActive || inDialog || Capture;
         bool auto = scene.Options.DockAutoHide;
         bool dockVisible = trigger.Visible(now, auto, current.FullScreen, hold, p, ClientSize, dock, scene.Scale);
-        // A manually positioned window can still extend into the reserved strip.
-        // Never deploy a mouse-catching trigger over its tabs.
-        bool topVisible = scene.State.MenuBar && !current.HeaderCovered;
-        if (topVisible && ClientRectangle.Contains(p) && p.Y < height &&
-            DesktopVisibility.UnderHeader(scene.Apps, PointToScreen(p))) topVisible = false;
+        bool nearHeader = UpdateHeaderAccess(p);
         if (current.FullScreen)
         {
-            dockVisible = topVisible = false;
             if (!occlusion.FullScreen || initial)
             {
                 DismissDockInteraction();
-                if (scene.HasPanel) { Run(Command.Close); scene.State.Reveal.Snap(); scene.State.Advance(0); }
+                if (scene.HasPanel && !scene.FromTop) { Run(Command.Close); scene.State.Reveal.Snap(); scene.State.Advance(0); }
                 scene.State.Leave();
                 Invalidate();
             }
@@ -202,16 +217,18 @@ internal sealed partial class PreviewWindow
         bool wasFull = occlusion.FullScreen;
         occlusion = current;
         if (!dockVisible && scene.State.Tracking) scene.State.Leave();
-        bool changed = (scene.DockReveal.Target == 1) != dockVisible || (scene.HeaderReveal.Target == 1) != topVisible;
-        scene.RevealBars(dockVisible, topVisible, current.FullScreen || initial ? 1 : 0);
-        if (!topVisible) scene.HeaderReveal.Snap();
+        bool changed = (scene.DockReveal.Target == 1) != dockVisible;
+        scene.RevealDock(dockVisible, current.FullScreen || initial ? 1 : 0);
         if (changed || wasFull != current.FullScreen)
         {
             Invalidate(scene.HeaderDirty);
             Invalidate(scene.DockDirty);
         }
-        if (!current.FullScreen && wasFull) TopMost = true;
-        int interval = current.FullScreen ? 900 : auto ? 65 : 550;
+        // Reassert once on a transition, without stealing keyboard focus or
+        // fighting a full-screen application on every timer tick.
+        if (wasFull != current.FullScreen && (scene.State.MenuBar || !current.FullScreen))
+            SetWindowPos(Handle, -1, 0, 0, 0, 0, 0x213);
+        int interval = nearHeader ? 70 : current.FullScreen ? 900 : auto ? 65 : 550;
         if (revealTimer.Interval != interval) revealTimer.Interval = interval;
     }
 
@@ -225,7 +242,8 @@ internal sealed partial class PreviewWindow
         {
             var p = PointToClient(Cursor.Position);
             var hit = scene.Hit(p);
-            if ((!scene.HasPanel && hit >= Command.App) || (p.Y < scene.HeaderDirty.Bottom && Scene.IsTransport(hit)))
+            bool contextClick = ((m.LParam.ToInt64() >> 16) & 0xffff) == 0x204; // WM_RBUTTONDOWN
+            if ((!scene.HasPanel && hit >= Command.App && !contextClick) || (p.Y < scene.HeaderDirty.Bottom && Scene.IsTransport(hit)))
             {
                 m.Result = 3; // MA_NOACTIVATE: leave the currently active app identifiable.
                 return true;

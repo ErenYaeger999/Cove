@@ -86,10 +86,19 @@ internal static class HeaderMediaChecks
         scene.Act(Command.Close);
         scene.ForgetQuickDetails();
         Check(!scene.HasPanel && Scan().SequenceEqual(playing), "panel dismissal lost header controls");
-        scene.RevealBars(true, false, 0);
+        scene.RevealDock(false, 1);
+        Check(Scan().SequenceEqual(playing), "Dock hiding displaced media");
+        using (var g = Graphics.FromImage(strip)) scene.PaintHeaderHits(g, scene.HeaderDirty, false);
+        Check(Enumerable.Range(0, width).All(x =>
+            playing[x] == Command.None || strip.GetPixel(x, scanY).A != 0), "control lost its mouse target");
+        Check(strip.GetPixel((int)(110 * scale), scanY).A == 0, "blank header must pass input");
+        using (var g = Graphics.FromImage(strip)) scene.PaintHeaderHits(g, scene.HeaderDirty, true);
+        Check(Enumerable.Range(0, width).All(x => strip.GetPixel(x, scanY).A == 0), "Shift must pass all input");
+        scene.ApplyOptions(scene.Options with { MenuBar = false });
         Check(Scan().All(c => c == Command.None), "hidden header accepted a hit");
         Check(Enumerable.Range(0, width).All(x => strip.GetPixel(x, scanY).A == 0), "hidden header left pixels");
-        scene.RevealBars(true, true, 0);
+        scene.ApplyOptions(scene.Options with { MenuBar = true });
+        scene.RevealDock(true, 0);
         Check(Scan().SequenceEqual(playing), "revealed header lost the session");
         scene.Act(Command.MenuBar);
         Check(Scan().All(c => c == Command.None), "disabled header accepted a hit");

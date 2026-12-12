@@ -119,6 +119,7 @@ internal sealed partial class PreviewWindow : Form
 
     protected override void WndProc(ref Message m)
     {
+        if (DockShellMenu.TryHandle(ref m)) return;
         DockMessage(ref m);
         if (DesktopMessage(ref m)) return;
         base.WndProc(ref m);
@@ -160,11 +161,8 @@ internal sealed partial class PreviewWindow : Form
         hoverDirty = false;
         if (scene.Sliding)
         {
-            bool dock = scene.DockReveal.Moving, top = scene.HeaderReveal.Moving;
-            scene.RevealBars(scene.DockReveal.Target == 1, scene.HeaderReveal.Target == 1, dt);
-            if (top) DrawFrame(scene.HeaderDirty);
-            if (dock) dockMoving = true;
-            if (!panel && !dockMoving && !s.Moving) return;
+            scene.RevealDock(scene.DockReveal.Target == 1, dt);
+            dockMoving = true;
         }
         s.Advance(dt);
         if (panel && (dockMoving || !scene.HasPanel)) region = Rectangle.Union(region, scene.DockDirty);
@@ -201,12 +199,8 @@ internal sealed partial class PreviewWindow : Form
     {
         base.OnMouseMove(e);
         if (!Ready || Suspended) return;
-        if (IsDesktop && scene.HeaderReveal.Target == 1 && e.Y < scene.HeaderDirty.Height &&
-            Environment.TickCount64 >= nextHeaderCheck)
-        {
-            nextHeaderCheck = Environment.TickCount64 + 32;
-            EvaluateVisibility(pointerOnly: true);
-        }
+        if (IsDesktop && e.Y < scene.HeaderDirty.Height && scene.State.MenuBar)
+            UpdateHeaderAccess(e.Location);
         if (draggingVolume)
         {
             var shine = scene.MoveLight(e.Location);
@@ -216,10 +210,12 @@ internal sealed partial class PreviewWindow : Form
         }
         nav = -1;
         TrackDock(e.Location);
+        HoverTray(e);
         var command = scene.Hit(e.Location);
         HighlightHeader(e.Y < scene.HeaderDirty.Bottom ? command : Command.None);
         Cursor = scene.VolumeAt(e.Location) != null || scene.BrightnessAt(e.Location) != null ||
             command is not (Command.None or Command.Close) ? Cursors.Hand : Cursors.Default;
+        if (trayDragging) Cursor = Cursors.SizeAll;
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -227,6 +223,9 @@ internal sealed partial class PreviewWindow : Form
         base.OnMouseDown(e);
         pressedCommand = Ready && !Suspended ? scene.Hit(e.Location) : Command.None;
         pressedApp = scene.GetApp(pressedCommand)?.Key;
+        trayPressed = scene.TrayTarget(pressedCommand)?.Id;
+        trayOrigin = e.Location;
+        trayDragging = false;
         pressedTrack = Scene.IsTransport(pressedCommand) ? session?.CurrentTrack : null;
         if (e.Button != MouseButtons.Left || !Ready || Suspended || scene.VolumeAt(e.Location) is not int level) return;
         Capture = true;
@@ -240,6 +239,7 @@ internal sealed partial class PreviewWindow : Form
     }
     protected override void OnMouseUp(MouseEventArgs e)
     {
+        TrayUp(e);
         if (draggingVolume)
         {
             draggingVolume = false;
@@ -253,12 +253,14 @@ internal sealed partial class PreviewWindow : Form
         base.OnMouseLeave(e);
         if (!Ready) return;
         HighlightHeader(Command.None);
+        if (scene.HoverTray(null)) Invalidate(scene.PanelDirty);
         TrackDock(null);
     }
 
     protected override void OnMouseClick(MouseEventArgs e)
     {
         base.OnMouseClick(e);
+        if (HandleTrayClick(e)) return;
         if (HandleDockClick(e)) return;
         if (!Ready || Suspended || draggingVolume || draggingLight) return;
         // Avoid launching a different target if an application closes mid-click.
@@ -278,11 +280,18 @@ internal sealed partial class PreviewWindow : Form
             if (Scene.IsStatus(hit)) { Run(Command.SystemInput + (hit - Command.Input)); return; }
             var menu = new ContextMenuStrip();
             menu.Items.Add("桌面设置", null, (_, _) => Run(Command.Settings));
+            if (session?.SystemTray != null) menu.Items.Add("后台应用", null, (_, _) => OpenFromTray(Command.Tray));
             if (IsDesktop)
                 menu.Items.Add(scene.Options.HideTaskbar ? "恢复 Windows 任务栏" : "隐藏 Windows 任务栏",
                     null, (_, _) => session?.Change(Command.TaskbarHide, null));
             menu.Items.Add("更换壁纸…", null, (_, _) => Run(Command.Wallpaper));
             menu.Items.Add("刷新应用列表", null, (_, _) => feed?.Request(true));
+            if (DockPins.HasHidden)
+                menu.Items.Add("恢复在 Dock 隐藏的系统固定项", null, (_, _) =>
+                {
+                    if (DockPins.RestoreHidden()) RefreshDockPins();
+                    else Notice("未能恢复固定项。");
+                });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("退出 Cove", null, (_, _) => Run(Command.Exit));
             ShowMenu(menu, e.Location);
@@ -297,6 +306,12 @@ internal sealed partial class PreviewWindow : Form
     private void Run(Command cmd)
     {
         if (cmd == Command.None) return;
+        if (cmd == Command.Tray) session?.SystemTray?.Refresh();
+        if (scene.TrayTarget(cmd) is { } item)
+        {
+            TrayAction(item, Scene.IsTrayPin(cmd), MouseButtons.Left, false);
+            return;
+        }
         if (cmd is >= Command.DesktopMode and <= Command.Exit)
         {
             if (session != null) session.Change(cmd, this);
@@ -340,7 +355,7 @@ internal sealed partial class PreviewWindow : Form
             scene.Act(cmd);
             SyncQuickControls();
             if (cmd is >= Command.Clear and <= Command.MenuBar) session?.Change(cmd, this);
-            if (Scene.IsStatus(cmd) || cmd is Command.Clock or Command.Media || hadPanel) Invalidate(scene.HeaderDirty);
+            if (Scene.IsStatus(cmd) || cmd is Command.Clock or Command.Media or Command.Tray || hadPanel) Invalidate(scene.HeaderDirty);
             ArmMinute();
             if (hadPanel) Invalidate(oldArea);
             if (scene.HasPanel && scene.State.Reveal.Value > 0) Invalidate(scene.PanelDirty);
@@ -360,6 +375,13 @@ internal sealed partial class PreviewWindow : Form
         if (!Ready) return base.ProcessCmdKey(ref msg, key);
         switch (key)
         {
+            case Keys.Apps:
+            case Keys.Shift | Keys.F10:
+                if (!scene.HasPanel && nav >= 0 && scene.GetApp(scene.IconCommand(nav)) is { } app)
+                    ShowAppMenu(app, new Point((int)(scene.State.Center(nav) * scene.Scale),
+                        (int)(scene.State.DockY * scene.Scale)), keyboard: true);
+                else return base.ProcessCmdKey(ref msg, key);
+                break;
             case Keys.F1: Run(Command.About); break;
             case Keys.F2: Run(Command.Settings); break;
             case Keys.F3: Run(Command.Volume); break;

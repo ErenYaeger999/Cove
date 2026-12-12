@@ -127,6 +127,8 @@ internal sealed partial class Scene : IDisposable
         plate = null;
         controlsGlass?.Dispose();
         controlsGlass = null;
+        trayGlass?.Dispose();
+        trayGlass = null;
         settingsGlass?.Dispose();
         settingsGlass = null;
         ResetPanel();
@@ -193,6 +195,7 @@ internal sealed partial class Scene : IDisposable
         Logo(g, 19, 7, 21, left);
         Text(g, "Cove", 45, 17, 15, left, true);
         DrawHeaderMedia(g);
+        DrawHeaderTray(g, right);
         DrawStatus(g, right);
     }
 
@@ -228,10 +231,9 @@ internal sealed partial class Scene : IDisposable
         }
         else g.DrawImageUnscaled(Wall, 0, 0);
         Setup(g);
-        if (State.MenuBar && HeaderReveal.Value > 0 && dirty.Top < 36 * Scale)
+        if (State.MenuBar && dirty.Top < 36 * Scale)
         {
             var header = g.Save();
-            g.TranslateTransform(0, -MathF.Round(36 * Scale * (1 - HeaderReveal.Value)));
             g.ScaleTransform(Scale, Scale);
             Header(g);
             g.Restore(header);
