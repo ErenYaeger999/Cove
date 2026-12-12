@@ -2,9 +2,9 @@
 
 给 Windows 11 加上玻璃 Dock、常显顶栏和快捷控制中心。沿用你的壁纸和任务栏固定项，支持多屏、窗口预览与媒体控制。
 
-**[下载安装版 EXE](https://github.com/ErenYaeger999/Cove/releases/download/v0.4.0-preview.1/Cove-Setup-0.4.0-preview.1-win-x64.exe)**　·　[免安装 ZIP](https://github.com/ErenYaeger999/Cove/releases/download/v0.4.0-preview.1/Cove-0.4.0-preview.1-win-x64.zip)　·　[版本说明](https://github.com/ErenYaeger999/Cove/releases/tag/v0.4.0-preview.1)　·　[SHA-256](https://github.com/ErenYaeger999/Cove/releases/download/v0.4.0-preview.1/SHA256SUMS.txt)
+**[下载安装版 EXE](https://github.com/ErenYaeger999/Cove/releases/download/v0.4.0-preview.3/Cove-Setup-0.4.0-preview.3-win-x64.exe)**　·　[免安装 ZIP](https://github.com/ErenYaeger999/Cove/releases/download/v0.4.0-preview.3/Cove-0.4.0-preview.3-win-x64.zip)　·　[版本说明](https://github.com/ErenYaeger999/Cove/releases/tag/v0.4.0-preview.3)　·　[SHA-256](https://github.com/ErenYaeger999/Cove/releases/download/v0.4.0-preview.3/SHA256SUMS.txt)
 
-适用于 Windows 11 x64。上方下载的是公开预览版 `0.4.0-preview.1`，已包含 .NET 运行环境，安装到当前用户，无需管理员权限。程序尚未签名，Windows 可能提示未知发布者。请确认下载来源和文件校验值。
+适用于 Windows 11 x64。上方下载的是公开预览版 `0.4.0-preview.3`，已包含 .NET 运行环境，安装到当前用户，无需管理员权限。程序尚未签名，Windows 可能提示未知发布者。请确认下载来源和文件校验值。
 
 ![Cove 的玻璃 Dock、顶栏和快捷设置示意图](docs/assets/cove-desktop.png)
 
@@ -18,9 +18,9 @@
 
 **更新和卸载**　安装版可直接运行新版安装程序。若在用便携版，先退出再切换。卸载时进入 Windows「设置 → 应用 → 安装的应用」，找到 Cove 并选择「卸载」。卸载会清理本安装目录对应的登录启动项，保留个人配置。便携版请先关闭登录启动、退出程序，再删除解压目录。
 
-## 从 0.4.0-preview.2 起
+## 托盘菜单与版本更新
 
-- **托盘右键**　右键后台应用或顶栏固定图标，优先打开应用原生菜单。应用未显示菜单时，Cove 会尝试提供固定、单击和重试等操作。也可按住 Ctrl 右键直接打开 Cove 菜单，或聚焦图标后按 Shift + F10。右键面板空白处或顶栏箭头可刷新图标、管理固定项。
+- **托盘右键**　右键后台应用或顶栏固定图标，优先打开应用原生菜单。「后台应用」面板会保持展开，关掉菜单后可在当前页继续操作其他图标。应用未显示菜单时，Cove 会尝试提供固定、单击和重试等操作。也可按住 Ctrl 右键直接打开 Cove 菜单，或聚焦图标后按 Shift + F10。右键面板空白处或顶栏箭头可刷新图标、管理固定项。
 - **检查更新**　进入「桌面设置 → 更新」，或右键 Dock 设置图标选「检查更新」。自动检查默认关闭，开启时立即查询，以后在启动约 30 秒后和持续运行期间每 24 小时查询一次。发现新版时，Dock 设置图标和更新标签会显示蓝点。点「查看新版」打开对应的 GitHub 发布页，自行选择安装版或便携版。
 - 更新检查仅读取 [GitHub 公开发布列表](https://github.com/ErenYaeger999/Cove/releases.atom)，包含预览版。无需登录，不上传本机应用列表、壁纸或配置，不会自动下载或安装程序。
 
