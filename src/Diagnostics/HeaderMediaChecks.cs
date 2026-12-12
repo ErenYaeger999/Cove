@@ -41,6 +41,9 @@ internal static class HeaderMediaChecks
         Command[] transport = [Quick.Previous, Quick.Play, Quick.Next];
         Check(fixedItems.All(c => empty.Contains(c)), "missing status or help");
         Check(empty.Contains(Command.Media) && !transport.Any(c => empty.Contains(c)), "empty session entry");
+        int statusStart = Array.IndexOf(empty, Command.Input);
+        int mediaEnd = Array.LastIndexOf(empty, Command.Media) + 1;
+        Check(Math.Abs(statusStart - mediaEnd - 14 * scene.Scale) <= 1, "idle media not anchored to input");
         scene.Act(Command.Media);
         Check(scene.State.Panel == Pane.Controls, "empty entry did not open controls");
         scene.Act(Command.Close);
@@ -51,6 +54,10 @@ internal static class HeaderMediaChecks
         using var active = (Bitmap)strip.Clone();
         Check(playing.Contains(Command.Media), "long title lost its entry");
         Check(playing.Where(c => transport.Contains(c)).Distinct().SequenceEqual(transport), "transport order");
+        int nextEnd = Array.LastIndexOf(playing, Quick.Next) + 1;
+        Check(Math.Abs(scene.MediaDamage.Right - 2 - mediaEnd) <= 1, "playing media shifted from input");
+        Check(Math.Abs(mediaEnd - nextEnd - 5 * scene.Scale) <= 1 &&
+            playing[nextEnd..statusStart].All(c => c == Command.None), "active media right padding");
         Check(Enumerable.Range(0, width).All(x => !fixedItems.Contains(empty[x]) || playing[x] == empty[x]),
             "long title displaced status or help");
         // The clock can change between frames. Compare only the other icons.
@@ -91,7 +98,6 @@ internal static class HeaderMediaChecks
         var previous = scene.MediaDamage;
         scene.SetHeaderTrack(null);
         Check(Scan(Rectangle.Union(previous, scene.MediaDamage)).SequenceEqual(empty), "expired session retained hits");
-        int statusStart = Array.IndexOf(empty, Command.Input);
         Check(!Changed(idle, x => x < statusStart), "expired session left stale pixels");
     }
 }

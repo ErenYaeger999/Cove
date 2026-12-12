@@ -7,15 +7,14 @@ internal sealed partial class Scene
     internal static bool IsTransport(Command cmd) => cmd is Quick.Previous or Quick.Play or Quick.Next;
     internal void SetHeaderTrack(TrackInfo? value) => headerTrack = value;
 
-    // Keep all three controls fixed when the title changes. On narrow displays
-    // the strip moves left before it can touch the input-language indicator.
+    // Anchor both states to the status group. Only the left edge expands.
     private RectangleF MediaStrip
     {
         get
         {
             float right = Hotspot(Command.Input).Left - 14;
             float width = headerTrack == null ? 76 : Math.Clamp(State.Width - 650, 244, 326);
-            return new(Math.Min((State.Width - width) / 2, right - width), 0, width, HeaderHeight);
+            return new(right - width, 0, width, HeaderHeight);
         }
     }
     internal Rectangle MediaDamage
@@ -48,7 +47,7 @@ internal sealed partial class Scene
         var strip = MediaStrip;
         var shell = RectangleF.Inflate(strip, 0, -3.5f);
         float cy = strip.Height / 2;
-        bool light = darkLeft && darkRight;
+        bool light = darkRight;
         var ink = light ? Ink : Color.White;
         var accent = light ? Blue : Color.FromArgb(151, 208, 255);
         bool selected = State.Panel == Pane.Controls && selectedStatus == Command.Media && State.Reveal.Target == 1;
