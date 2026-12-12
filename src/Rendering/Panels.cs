@@ -9,7 +9,7 @@ internal sealed partial class Scene
     private int builtIndex = -1;
     private int Padding => (int)Math.Ceiling(20 * Scale);
     private const float Lift = 20;
-    private static bool IsSettings(Pane pane) => pane is Pane.Appearance or Pane.Wallpaper or Pane.Desktop or Pane.Updates;
+    private static bool IsSettings(Pane pane) => pane is Pane.Appearance or Pane.Wallpaper or Pane.Desktop or Pane.Gestures or Pane.Updates;
     private UpdateStatus updates = new();
     internal bool UpdateAvailable => updates.Newer != null;
 
@@ -76,11 +76,12 @@ internal sealed partial class Scene
                     refresh = true;
                     break;
                 case Command.Settings: State.Show(settingsPage, State.SettingsIndex); break;
-                case Command.Appearance or Command.Wallpaper or Command.Desktop or Command.Updates:
+                case Command.Appearance or Command.Wallpaper or Command.Desktop or Command.Gestures or Command.Updates:
                     settingsPage = command switch
                     {
                         Command.Appearance => Pane.Appearance,
                         Command.Desktop => Pane.Desktop,
+                        Command.Gestures => Pane.Gestures,
                         Command.Updates => Pane.Updates,
                         _ => Pane.Wallpaper
                     };
@@ -195,7 +196,7 @@ internal sealed partial class Scene
         const float w = 362;
         float h = pane switch
         {
-            Pane.Wallpaper or Pane.Appearance or Pane.Desktop or Pane.Updates => 402,
+            _ when IsSettings(pane) => 402,
             Pane.Controls => 444,
             Pane.Tray => TrayPanelHeight,
             Pane.Apps => 326,
@@ -268,19 +269,22 @@ internal sealed partial class Scene
             Text(g, "桌面设置", 62, 34, 19, Ink, true);
             using var divider = new Pen(Color.FromArgb(34, Ink), 1);
             g.DrawLine(divider, 22, 101, 340, 101);
-            void Tab(float cx, string label, Pane page, Command cmd)
+            const float tabWidth = 318f / 5;
+            void Tab(int index, string label, Pane page, Command cmd)
             {
+                float cx = 22 + (index + .5f) * tabWidth;
                 bool active = page == pane;
                 Text(g, label, cx, 80, 15, active ? Blue : Muted, active, StringAlignment.Center);
                 if (active) Glass.Fill(g, new(cx - 22, 98, 44, 3), 1.5f, Blue);
-                buttons.Add((new RectangleF(cx - 39.75f, 60, 79.5f, 42), cmd));
+                buttons.Add((new RectangleF(22 + index * tabWidth, 60, tabWidth, 42), cmd));
             }
-            Tab(61.75f, "外观", Pane.Appearance, Command.Appearance);
-            Tab(141.25f, "桌面", Pane.Desktop, Command.Desktop);
-            Tab(220.75f, "壁纸", Pane.Wallpaper, Command.Wallpaper);
-            Tab(300.25f, "更新", Pane.Updates, Command.Updates);
+            Tab(0, "外观", Pane.Appearance, Command.Appearance);
+            Tab(1, "桌面", Pane.Desktop, Command.Desktop);
+            Tab(2, "壁纸", Pane.Wallpaper, Command.Wallpaper);
+            Tab(3, "手势", Pane.Gestures, Command.Gestures);
+            Tab(4, "更新", Pane.Updates, Command.Updates);
             if (updates.Newer != null && pane != Pane.Updates)
-                Glass.Fill(g, new(321, 68, 7, 7), 3.5f, Blue);
+                Glass.Fill(g, new(327, 68, 7, 7), 3.5f, Blue);
         }
         else
         {
@@ -320,6 +324,17 @@ internal sealed partial class Scene
                 Toggle(303, "隐藏 Windows 任务栏", Options.HideTaskbar, Command.TaskbarHide);
                 Text(g, Options.Desktop ? "全屏时不唤出  ·  退出时恢复任务栏" : "自动隐藏和任务栏选项在桌面模式下生效", 24, 335, 12, Muted);
                 Button(new(22, 351, 318, 34), "退出 Cove", Command.Exit);
+                break;
+            case Pane.Gestures:
+                Toggle(138, "点击空白处显示桌面", Options.ClickToShowDesktop, Command.ClickToShowDesktop);
+                Text(g, "点桌面空白处收起所有窗口，再点一次还原。", 24, 169, 13, Muted);
+                Text(g, "点击图标或拖动框选时不会触发。", 24, 191, 13, Muted);
+                Glass.Fill(g, new(22, 218, 318, 1), .5f, Color.FromArgb(34, Ink));
+                Toggle(251, "右上角打开任务视图", Options.TaskViewHotCorner, Command.TaskViewHotCorner);
+                Text(g, "在屏幕右上角停留约 0.3 秒，预览打开的窗口。", 24, 282, 13, Muted);
+                Text(g, "全屏或拖动时暂停，移开后可再次触发。", 24, 304, 13, Muted);
+                Glass.Lens(g, new(22, 342, 318, 39), 14, 108);
+                Text(g, Options.Desktop ? "手势适用于显示 Cove 的屏幕" : "切换至独立桌面模式后，手势才会生效", 181, 361, 12.5f, Muted, false, StringAlignment.Center);
                 break;
             case Pane.Updates:
                 var (symbol, title, tint) = updates.Phase switch

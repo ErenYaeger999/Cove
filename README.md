@@ -24,6 +24,13 @@
 - **检查更新**　进入「桌面设置 → 更新」，或右键 Dock 设置图标选「检查更新」。自动检查默认关闭，开启时立即查询，以后在启动约 30 秒后和持续运行期间每 24 小时查询一次。发现新版时，Dock 设置图标和更新标签会显示蓝点。点「查看新版」打开对应的 GitHub 发布页，自行选择安装版或便携版。
 - 更新检查仅读取 [GitHub 公开发布列表](https://github.com/ErenYaeger999/Cove/releases.atom)，包含预览版。无需登录，不上传本机应用列表、壁纸或配置，不会自动下载或安装程序。
 
+## 桌面手势（开发版）
+
+从 `0.5.0-preview.1` 起，打开 **Dock 设置 → 手势** 即可分别开启下面两项。两项默认关闭，只在独立桌面模式、显示 Cove 的屏幕上响应。上方的公开安装包尚未包含这两项功能。
+
+- **点击空白处显示桌面**　单击桌面空白处，由 Windows 收起当前虚拟桌面上各屏幕的窗口。再次单击可还原。点击图标、拖动框选、按住修饰键或关闭 Cove 菜单时不会触发。若第三方桌面接管了点击，Cove 可能无法识别空白处。
+- **右上角打开任务视图**　将鼠标移到当前屏幕的右上角并停留约 0.3 秒，进入 Windows 任务视图。点击窗口切换，按 Esc 退出。指针离开角落后可再次触发。全屏、拖动和打开 Cove 面板期间暂停。
+
 ## 常用操作
 
 | 操作 | 交互 |
@@ -111,6 +118,8 @@ pwsh -NoProfile -File .\build.ps1 -Installer
 | [Muelle v0.1.36](https://github.com/crafter-station/Muelle/releases/tag/v0.1.36) | 首要运行机制参考。空闲等待消息，动画期间推进帧，结束后请求 EcoQoS | [主循环源码](https://github.com/crafter-station/Muelle/blob/a7d8a99a2c4dad33764e89f19758f38f091c4176/apps/dock/src/app/lifecycle.rs#L104-L148) · [本地研究](docs/muelle.md) |
 | [Atrium Desktop v3.2.0](https://github.com/wynter-yaxley/atrium-desktop/releases/tag/v3.2.0) | 首要视觉参考。连续圆角、局部折射、相邻图标共用变形边界与弹簧跟随 | [玻璃](https://github.com/wynter-yaxley/atrium-desktop/blob/v3.2.0/native/core/render/shaders/glass.hlsl#L198-L307) · [悬停](https://github.com/wynter-yaxley/atrium-desktop/blob/v3.2.0/native/core/render/hover_wave.cpp#L18-L63) · [本地研究](docs/atrium.md) |
 | [MiniDock v2.9.3](https://github.com/wang01116/MiniDock/releases/tag/v2.9.3) | 次要轻量化参考。控制常驻职责，稳定时结束高频工作 | [仓库计时器示例](https://github.com/wang01116/MiniDock/blob/v2.9.3/MiniDock-source/minidock.c#L4296-L4316) · [版本差异与研究](docs/minidock.md) |
+
+手势参考 Apple 的[点按墙纸显示桌面](https://support.apple.com/zh-cn/guide/mac-pro/apd2345fc25d/2025/mac/26)、[触发角设置](https://support.apple.com/zh-sg/guide/mac-help/mchlp1119/mac)和 [WinXCorners](https://github.com/vhanla/winxcorners)。Windows 实现参考 [Raw Input 注册](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices)、[MSAA 命中检测](https://learn.microsoft.com/en-us/windows/win32/api/oleacc/nf-oleacc-accessibleobjectfrompoint)、[ToggleDesktop](https://learn.microsoft.com/en-us/windows/win32/shell/shell-toggledesktop) 与 [Windows 11 任务视图的 Shell 入口](https://stackoverflow.com/questions/31721140/activate-task-view-programmatically-windows-10/79662244)。
 
 交互参考 [macOS Dock 的应用菜单](https://support.apple.com/en-mt/guide/mac-help/mh35859/mac)、[Windows 快速设置与任务栏](https://support.microsoft.com/en-us/windows/experience/personalization/customize-the-taskbar-in-windows)和 [Windows 任务栏键盘操作](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows)。应用分组、图标和事件实现参考 [AppUserModelID](https://learn.microsoft.com/en-us/windows/win32/shell/appids)、[IShellItemImageFactory](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ishellitemimagefactory-getimage) 和 [SetWinEventHook](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwineventhook)。
 

@@ -272,6 +272,9 @@ internal sealed partial class PreviewWindow
             return;
         }
         if (IsDesktop && !stopping && Ready && scene.HasPanel && !inDialog && !DockInteractionActive && !Capture)
+        {
+            session?.DismissingPanel();
             Run(Command.Close);
+        }
     }
 }

@@ -73,6 +73,7 @@ internal sealed partial class DesktopSession : ApplicationContext
             foreach (var window in windows) window.ReceiveUpdate(state);
         });
         mediaTimer.Tick += (_, _) => ReadMedia();
+        cornerTimer.Tick += (_, _) => CheckCorner();
         Composition.EffectsChanged += () => Post(() =>
         {
             foreach (var window in windows) window.SyncBackdrop();
@@ -92,6 +93,7 @@ internal sealed partial class DesktopSession : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         var toggle = menu.Items.Add("", null, (_, _) => Change(Command.DesktopMode, null));
         menu.Opening += (_, _) => toggle.Text = options.Desktop ? "切换到窗口预览" : "切换到独立桌面";
+        menu.Closed += (_, _) => DismissingPanel();
         menu.Items.Add("退出 Cove", null, (_, _) => ExitThread());
         tray.Visible = true;
         displays.Tick += (_, _) => { displays.Stop(); if (options.Desktop) Rebuild(checkOnly: true); };
@@ -104,6 +106,7 @@ internal sealed partial class DesktopSession : ApplicationContext
         restoreWatch = ThreadPool.RegisterWaitForSingleObject(restore, (_, _) => Post(() => RestoreTaskbar()), null, -1, false);
         Post(() => _ = SessionControl.Listen(SessionControl.Name, RestoreTaskbar, ExitThread, shutdown.Token));
         UpdateLease();
+        SyncGestures();
         Rebuild();
         Updates.Configure(options.AutoCheckUpdates, startup: true);
         if (mode == "--controls") Post(() => Open(Command.Network));
@@ -158,7 +161,12 @@ internal sealed partial class DesktopSession : ApplicationContext
         catch (InvalidOperationException) { }
     }
 
-    private void DisplayChanged(object? sender, EventArgs e) => Post(() => { displays.Stop(); displays.Start(); });
+    private void DisplayChanged(object? sender, EventArgs e) => Post(() =>
+    {
+        ResetCorner();
+        displays.Stop();
+        displays.Start();
+    });
     private void PowerChanged(object sender, PowerModeChangedEventArgs e)
     {
         if (e.Mode == PowerModes.Resume) DisplayChanged(sender, e);
@@ -178,6 +186,7 @@ internal sealed partial class DesktopSession : ApplicationContext
             var layout = UpdateLayout();
             if (checkOnly && lastLayout.SequenceEqual(layout)) return;
             lastLayout = layout;
+            ResetCorner();
             CloseWindows();
             if (options.Desktop && options.HideTaskbar)
                 SystemTray ??= new SystemTray(Post, (items, header) =>
@@ -254,6 +263,8 @@ internal sealed partial class DesktopSession : ApplicationContext
             Command.TaskbarHide => options with { HideTaskbar = !options.HideTaskbar },
             Command.StartOnLogin => options with { StartOnLogin = !options.StartOnLogin },
             Command.AutoCheck => options with { AutoCheckUpdates = !options.AutoCheckUpdates },
+            Command.ClickToShowDesktop => options with { ClickToShowDesktop = !options.ClickToShowDesktop },
+            Command.TaskViewHotCorner => options with { TaskViewHotCorner = !options.TaskViewHotCorner },
             _ => source?.CaptureOptions(options) ?? options
         };
         ApplyChange(next, command, source);
@@ -270,6 +281,7 @@ internal sealed partial class DesktopSession : ApplicationContext
             next.SizeMode != options.SizeMode;
         options = next;
         if (rebuild) UpdateLease();
+        SyncGestures();
         if (!options.Write(DesktopOptions.Location)) Warning("无法保存设置，本次更改仅在本次运行生效。");
         if (rebuild) Post(() => Rebuild(source != null));
         else
@@ -291,6 +303,7 @@ internal sealed partial class DesktopSession : ApplicationContext
         if (exiting) return;
         exiting = true;
         shutdown.Cancel();
+        StopGestures();
         tray.Visible = false;
         StopSystemTray();
         ClearLayout();
@@ -307,6 +320,8 @@ internal sealed partial class DesktopSession : ApplicationContext
             exiting = true;
             shutdown.Cancel();
             shutdown.Dispose();
+            StopGestures();
+            cornerTimer.Dispose();
             Updates.Dispose();
             SystemEvents.DisplaySettingsChanged -= DisplayChanged;
             SystemEvents.PowerModeChanged -= PowerChanged;

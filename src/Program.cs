@@ -23,6 +23,8 @@ internal static class Program
                     WallpaperChecks.Run();
                     GlassChecks.Run();
                     DesktopChecks.Run();
+                    DesktopClickChecks.Run();
+                    GestureChecks.Run();
                     DockChecks.Run();
                     DockContextMenuChecks.Run();
                     DockRecentChecks.Run();

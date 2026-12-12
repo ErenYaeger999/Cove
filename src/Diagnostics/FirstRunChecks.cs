@@ -33,7 +33,8 @@ internal static class FirstRunChecks
                 var saved = DesktopOptions.Read(path);
                 Check(File.Exists(path) && saved.Desktop == desktop && !saved.HideTaskbar &&
                     !saved.StartOnLogin && !saved.AutoCheckUpdates && saved.WallpaperPath == null);
-                saved = saved with { AutoCheckUpdates = true };
+                Check(!saved.ClickToShowDesktop && !saved.TaskViewHotCorner);
+                saved = saved with { AutoCheckUpdates = true, ClickToShowDesktop = desktop, TaskViewHotCorner = !desktop };
                 Check(saved.Write(path));
                 mode = null;
                 Check(FirstRun.TryBegin(ref mode, path, Unexpected, UnexpectedWrite) && mode == null);

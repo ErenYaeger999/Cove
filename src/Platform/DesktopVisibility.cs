@@ -85,6 +85,15 @@ internal readonly record struct DesktopVisibility(bool FullScreen, bool DockCove
         return found;
     }
 
+    // A full-screen player on this monitor may not own keyboard focus.
+    // Inspect its z-order only once, after a completed corner dwell.
+    internal static bool BlocksCorner(Rectangle display)
+    {
+        if (GetForegroundWindow() == 0) return true;
+        var (hwnd, frame) = TopApplication(display);
+        return hwnd != 0 && Inspect(hwnd, frame, display, display, Rectangle.Empty, 0).FullScreen;
+    }
+
     internal static DesktopVisibility Read(Rectangle display, Rectangle area, Rectangle dock, int headerHeight, DesktopVisibility previous)
     {
         nint hwnd = GetForegroundWindow();
@@ -101,6 +110,11 @@ internal readonly record struct DesktopVisibility(bool FullScreen, bool DockCove
             (hwnd, frame) = TopApplication(display);
             if (hwnd == 0) return default;
         }
+        return Inspect(hwnd, frame, display, area, dock, headerHeight);
+    }
+
+    private static DesktopVisibility Inspect(nint hwnd, Rectangle frame, Rectangle display, Rectangle area, Rectangle dock, int headerHeight)
+    {
         if (!Covers(display, frame)) return Evaluate(display, area, frame, dock, headerHeight);
 
         // Map the entire RECT so mirrored windows and negative monitor origins work.

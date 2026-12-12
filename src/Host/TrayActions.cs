@@ -46,6 +46,7 @@ internal sealed partial class PreviewWindow
         if (!down || scene.PopupSurface.Contains(client) || scene.HeaderDirty.Contains(client) ||
             tray.HasMenu(menu.Id, menu.Anchor)) return;
         trayWithoutFocus = false;
+        session?.DismissingPanel();
         Run(Command.Close);
     }
 

@@ -168,6 +168,7 @@ internal sealed partial class PreviewWindow
         dockMenu = menu;
         menu.Closed += (_, _) =>
         {
+            session?.DismissingPanel();
             if (dockMenu == menu) dockMenu = null;
             if (IsHandleCreated) BeginInvoke(new Action(menu.Dispose)); else menu.Dispose();
         };

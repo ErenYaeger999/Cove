@@ -58,7 +58,7 @@ internal sealed class PanelMotion
 }
 
 internal enum Finish { Clear, Frost, Solid }
-internal enum Pane { None, About, Appearance, Wallpaper, Apps, Calendar, Info, Controls, Desktop, Tray, Updates }
+internal enum Pane { None, About, Appearance, Wallpaper, Apps, Calendar, Info, Controls, Desktop, Tray, Updates, Gestures }
 internal enum Command
 {
     None, Close, About, Settings, Appearance, Wallpaper, Open, Follow, Personalize,
@@ -66,7 +66,7 @@ internal enum Command
     Input, Power, Volume, Network, Clock, Media, SystemInput, SystemPower, SystemVolume, SystemNetwork,
     Quiet, Louder, Mute, Previous, Next, More, Bin, Desktop, DesktopMode, DockAutoHide, AllScreens,
     StartOnLogin, TaskbarHide, Exit, Tray, TrayPrevious, TrayNext,
-    Updates, AutoCheck, CheckNow, OpenRelease,
+    Updates, AutoCheck, CheckNow, OpenRelease, Gestures, ClickToShowDesktop, TaskViewHotCorner,
     Icons = 100, TrayIcon = 200, TrayPin = 400, App = 1000
 }
 
@@ -81,7 +81,7 @@ internal sealed class Interaction
     {
         if (Count == count) return;
         Count = count;
-        if (Panel is Pane.Appearance or Pane.Wallpaper or Pane.Desktop or Pane.Updates) Selected = SettingsIndex;
+        if (Panel is Pane.Appearance or Pane.Wallpaper or Pane.Desktop or Pane.Gestures or Pane.Updates) Selected = SettingsIndex;
         Leave();
         Strength.Snap();
     }

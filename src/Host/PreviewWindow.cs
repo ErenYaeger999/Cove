@@ -356,7 +356,7 @@ internal sealed partial class PreviewWindow : Form
             { Notice("无法打开浏览器，请访问 GitHub 的 Cove 发布页。"); }
             return;
         }
-        if (cmd is >= Command.DesktopMode and <= Command.Exit or Command.AutoCheck)
+        if (cmd is >= Command.DesktopMode and <= Command.Exit or Command.AutoCheck or Command.ClickToShowDesktop or Command.TaskViewHotCorner)
         {
             if (session != null) session.Change(cmd, this);
             else if (cmd == Command.Exit) Close();

@@ -116,15 +116,18 @@ internal static class PreviewChecks
                 scene.Act(scene.Hit(Pixel(x + 62, y + 80)));
                 Expect(s.Panel == Pane.Appearance && !s.Moving, "Appearance tab re-opened panel.");
                 using (scene.Snapshot()) { }
-                for (int i = 0; i < 5; i++) scene.FocusNext(1);
+                for (int i = 0; i < 6; i++) scene.FocusNext(1);
                 Expect(scene.Focused == Command.Clear, "Missing material choices.");
                 scene.FocusNext(-1);
                 Expect(scene.Focused == Command.Updates && scene.Hit(Pixel(x + 301, y + 80)) == Command.Updates, "Updates tab missing.");
                 scene.FocusNext(-1);
-                Expect(scene.Hit(Pixel(x + 141, y + 80)) == Command.Desktop, "Desktop tab missing.");
-                Expect(scene.Focused == Command.Wallpaper && scene.Hit(Pixel(x + 221, y + 80)) == Command.Wallpaper, "Wallpaper tab.");
+                Expect(scene.Focused == Command.Gestures && scene.Hit(Pixel(x + 245, y + 80)) == Command.Gestures, "Gestures tab missing.");
+                scene.FocusNext(-1);
+                Expect(scene.Hit(Pixel(x + 117, y + 80)) == Command.Desktop, "Desktop tab missing.");
+                Expect(scene.Focused == Command.Wallpaper && scene.Hit(Pixel(x + 181, y + 80)) == Command.Wallpaper, "Wallpaper tab.");
                 scene.Act(scene.Focused);
                 Expect(scene.Focused == Command.Wallpaper && anchor == scene.PanelDirty && !s.Moving, "Tab focus or anchor shifted.");
+                scene.FocusNext(1);
                 scene.FocusNext(1);
                 using (scene.Snapshot()) { }
                 foreach (var (cx, cy, action) in new[] { (92, 314, Command.Open), (236, 314, Command.Follow), (180, 363, Command.Personalize) })
