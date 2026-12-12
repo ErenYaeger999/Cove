@@ -9,7 +9,23 @@ internal sealed partial class Scene
     private int builtIndex = -1;
     private int Padding => (int)Math.Ceiling(20 * Scale);
     private const float Lift = 20;
-    private static bool IsSettings(Pane pane) => pane is Pane.Appearance or Pane.Wallpaper or Pane.Desktop;
+    private static bool IsSettings(Pane pane) => pane is Pane.Appearance or Pane.Wallpaper or Pane.Desktop or Pane.Updates;
+    private UpdateStatus updates = new();
+    internal bool UpdateAvailable => updates.Newer != null;
+
+    internal bool SetUpdate(UpdateStatus state)
+    {
+        if (state == updates) return false;
+        bool badgeChanged = (updates.Newer == null) != (state.Newer == null);
+        updates = state;
+        if (!IsSettings(builtPane) || (builtPane != Pane.Updates && !badgeChanged)) return false;
+        var focus = Focused;
+        ResetPanel();
+        if (!HasPanel || !IsSettings(State.Panel) || background == null) return false;
+        PreparePanel(State.Panel, State.Selected);
+        keyboard = buttons.FindIndex(b => b.action == focus);
+        return true;
+    }
 
     internal void Act(Command command)
     {
@@ -60,11 +76,12 @@ internal sealed partial class Scene
                     refresh = true;
                     break;
                 case Command.Settings: State.Show(settingsPage, State.SettingsIndex); break;
-                case Command.Appearance or Command.Wallpaper or Command.Desktop:
+                case Command.Appearance or Command.Wallpaper or Command.Desktop or Command.Updates:
                     settingsPage = command switch
                     {
                         Command.Appearance => Pane.Appearance,
                         Command.Desktop => Pane.Desktop,
+                        Command.Updates => Pane.Updates,
                         _ => Pane.Wallpaper
                     };
                     if (settingsPage != State.Panel || State.Reveal.Target == 0)
@@ -178,7 +195,7 @@ internal sealed partial class Scene
         const float w = 362;
         float h = pane switch
         {
-            Pane.Wallpaper or Pane.Appearance or Pane.Desktop => 402,
+            Pane.Wallpaper or Pane.Appearance or Pane.Desktop or Pane.Updates => 402,
             Pane.Controls => 444,
             Pane.Tray => TrayPanelHeight,
             Pane.Apps => 326,
@@ -256,11 +273,14 @@ internal sealed partial class Scene
                 bool active = page == pane;
                 Text(g, label, cx, 80, 15, active ? Blue : Muted, active, StringAlignment.Center);
                 if (active) Glass.Fill(g, new(cx - 22, 98, 44, 3), 1.5f, Blue);
-                buttons.Add((new RectangleF(cx - 53, 60, 106, 42), cmd));
+                buttons.Add((new RectangleF(cx - 39.75f, 60, 79.5f, 42), cmd));
             }
-            Tab(75, "外观", Pane.Appearance, Command.Appearance);
-            Tab(181, "桌面", Pane.Desktop, Command.Desktop);
-            Tab(287, "壁纸", Pane.Wallpaper, Command.Wallpaper);
+            Tab(61.75f, "外观", Pane.Appearance, Command.Appearance);
+            Tab(141.25f, "桌面", Pane.Desktop, Command.Desktop);
+            Tab(220.75f, "壁纸", Pane.Wallpaper, Command.Wallpaper);
+            Tab(300.25f, "更新", Pane.Updates, Command.Updates);
+            if (updates.Newer != null && pane != Pane.Updates)
+                Glass.Fill(g, new(321, 68, 7, 7), 3.5f, Blue);
         }
         else
         {
@@ -300,6 +320,41 @@ internal sealed partial class Scene
                 Toggle(303, "隐藏 Windows 任务栏", Options.HideTaskbar, Command.TaskbarHide);
                 Text(g, Options.Desktop ? "全屏时不唤出  ·  退出时恢复任务栏" : "自动隐藏和任务栏选项在桌面模式下生效", 24, 335, 12, Muted);
                 Button(new(22, 351, 318, 34), "退出 Cove", Command.Exit);
+                break;
+            case Pane.Updates:
+                var (symbol, title, tint) = updates.Phase switch
+                {
+                    UpdatePhase.Current => ("\uE73E", "已是最新版本", Color.FromArgb(18, 132, 93)),
+                    UpdatePhase.Available => ("\uE896", $"发现新版 {updates.Newer?.Version}", Blue),
+                    UpdatePhase.Checking => ("\uE895", "正在检查更新…", Blue),
+                    UpdatePhase.Failed => ("\uE7BA", "暂时无法检查更新", Color.FromArgb(183, 87, 8)),
+                    _ => ("\uE895", "Cove 软件更新", Blue)
+                };
+                Glass.Lens(g, new(22, 120, 318, 86), 18, 108);
+                Glass.Fill(g, new(36, 140, 46, 46), 15, tint);
+                Glyph(g, symbol, 59, 163, 23, Color.White);
+                Caption(g, title, 95, 151, 234, 16, Ink, true);
+                Caption(g, "当前版本  " + ReleaseFeed.CurrentVersion, 95, 176, 234, 12.5f, Muted);
+                Toggle(239, "自动检查更新", Options.AutoCheckUpdates, Command.AutoCheck);
+                Text(g, "启动后及每 24 小时查询一次 GitHub。", 24, 267, 12.5f, Muted);
+                Text(g, "包含正式版和预览版，不会自动下载或安装。", 24, 286, 12.5f, Muted);
+                string detail = updates.Phase == UpdatePhase.Failed ? "请检查网络连接，或稍后重试" :
+                    updates.Checked is { } last ? $"上次检查  {last:MM-dd HH:mm}" :
+                    updates.Phase == UpdatePhase.Checking ? "" : "尚未检查";
+                Text(g, detail, 181, 322, 12.5f, Muted, false, StringAlignment.Center);
+                bool available = updates.Newer != null;
+                if (updates.Phase == UpdatePhase.Checking)
+                {
+                    Glass.Fill(g, new(22, 343, 318, 40), 14, Color.FromArgb(35, Blue));
+                    Text(g, "正在连接 GitHub…", 181, 363, 14, Muted, true, StringAlignment.Center);
+                }
+                else if (available)
+                {
+                    Button(new(22, 343, 138, 40), "重新检查", Command.CheckNow);
+                    Button(new(170, 343, 170, 40), "查看新版", Command.OpenRelease, true);
+                }
+                else Button(new(22, 343, 318, 40), updates.Phase == UpdatePhase.Failed ?
+                    "重新检查" : "检查更新", Command.CheckNow, true);
                 break;
             case Pane.Wallpaper:
                 var save = g.Save();
@@ -351,7 +406,8 @@ internal sealed partial class Scene
                 Text(g, "F2    桌面设置          F3    快捷设置", 24, 153, 14, Ink);
                 Text(g, "F5    刷新应用          Ctrl + O    选择壁纸", 24, 186, 14, Ink);
                 Text(g, "Esc   收起面板", 24, 219, 14, Ink);
-                Button(new(22, 251, 318, 38), "打开桌面设置", Command.Settings, true);
+                Button(new(22, 251, 151, 38), "检查更新", Command.CheckNow);
+                Button(new(183, 251, 157, 38), "打开桌面设置", Command.Settings, true);
                 break;
         }
         buttons.Add((new(w - 55, 16, 38, 38), Command.Close));

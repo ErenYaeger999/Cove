@@ -229,6 +229,7 @@ internal sealed partial class PreviewWindow : Form
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
+        trayMenuRequest++;
         base.OnMouseDown(e);
         pressedButton = Ready && !Suspended ? e.Button : MouseButtons.None;
         pressedPane = ClickPane(e.Location);
@@ -303,6 +304,7 @@ internal sealed partial class PreviewWindow : Form
                 menu.Items.Add(scene.Options.HideTaskbar ? "恢复 Windows 任务栏" : "隐藏 Windows 任务栏",
                     null, (_, _) => session?.Change(Command.TaskbarHide, null));
             menu.Items.Add("更换壁纸…", null, (_, _) => Run(Command.Wallpaper));
+            menu.Items.Add("检查更新…", null, (_, _) => Run(Command.CheckNow));
             menu.Items.Add("刷新应用列表", null, (_, _) => feed?.Request(true));
             if (DockPins.HasHidden)
                 menu.Items.Add("恢复在 Dock 隐藏的系统固定项", null, (_, _) =>
@@ -321,6 +323,16 @@ internal sealed partial class PreviewWindow : Form
         }
     }
 
+    internal void ReceiveUpdate(UpdateStatus state)
+    {
+        if (stopping || IsDisposed) return;
+        bool hadBadge = scene.UpdateAvailable;
+        bool repaint = scene.SetUpdate(state);
+        if (!Ready || Suspended) return;
+        if (repaint) Invalidate(scene.PanelDirty);
+        if (hadBadge != scene.UpdateAvailable) Invalidate(scene.DockDirty);
+    }
+
     private void Run(Command cmd)
     {
         if (cmd == Command.None) return;
@@ -330,7 +342,21 @@ internal sealed partial class PreviewWindow : Form
             TrayAction(item, Scene.IsTrayPin(cmd), MouseButtons.Left, false);
             return;
         }
-        if (cmd is >= Command.DesktopMode and <= Command.Exit)
+        if (cmd == Command.CheckNow)
+        {
+            Run(Command.Updates);
+            if (session != null) _ = session.Updates.CheckAsync();
+            return;
+        }
+        if (cmd == Command.OpenRelease)
+        {
+            if (session?.Updates.Status.Newer is not { } release) return;
+            try { Process.Start(new ProcessStartInfo(release.Page.AbsoluteUri) { UseShellExecute = true })?.Dispose(); }
+            catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+            { Notice("无法打开浏览器，请访问 GitHub 的 Cove 发布页。"); }
+            return;
+        }
+        if (cmd is >= Command.DesktopMode and <= Command.Exit or Command.AutoCheck)
         {
             if (session != null) session.Change(cmd, this);
             else if (cmd == Command.Exit) Close();
@@ -389,13 +415,21 @@ internal sealed partial class PreviewWindow : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys key)
     {
+        trayMenuRequest++;
         if (key == Keys.Escape && DismissDockInteraction()) return true;
         if (!Ready) return base.ProcessCmdKey(ref msg, key);
         switch (key)
         {
             case Keys.Apps:
             case Keys.Shift | Keys.F10:
-                if (!scene.HasPanel && nav >= 0 && scene.GetApp(scene.IconCommand(nav)) is { } app)
+                if (scene.State.Panel == Pane.Tray && scene.State.Reveal.Target == 1 &&
+                    session?.SystemTray is { } tray)
+                {
+                    var item = scene.TrayTarget(scene.Focused);
+                    ShowTrayMenu(tray, item, PointToScreen(item == null ? scene.PopupSurface.Location :
+                        scene.TrayAnchor(scene.Focused)), keyboard: true);
+                }
+                else if (!scene.HasPanel && nav >= 0 && scene.GetApp(scene.IconCommand(nav)) is { } app)
                     ShowAppMenu(app, new Point((int)(scene.State.Center(nav) * scene.Scale),
                         (int)(scene.State.DockY * scene.Scale)), keyboard: true);
                 else return base.ProcessCmdKey(ref msg, key);

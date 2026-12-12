@@ -28,6 +28,16 @@ internal sealed partial class Scene
         return i >= 0 && i < TrayCount ? trayItems[i] : null;
     }
 
+    internal bool TrayBackgroundAt(Point pixel) => State.Panel == Pane.Tray &&
+        State.Reveal.Target == 1 && State.Reveal.Value >= .65f && PopupSurface.Contains(pixel) && Hit(pixel) == Command.None;
+
+    internal Point TrayAnchor(Command cmd)
+    {
+        var tile = TrayTile(cmd - (IsTrayPin(cmd) ? Command.TrayPin : Command.TrayIcon));
+        return new(PopupSurface.X + (int)((tile.Left + tile.Width / 2) * Scale),
+            PopupSurface.Y + (int)((tile.Top + 25) * Scale));
+    }
+
     // The session owns the bitmaps and publishes the same snapshot to all displays.
     // No rasterization for a closed panel, even when an icon animates.
     internal void SetTray(IReadOnlyList<TrayItem> items)
@@ -183,7 +193,7 @@ internal sealed partial class Scene
         g.TranslateTransform(panelArea.X, panelArea.Y + PanelOffset);
         g.ScaleTransform(Scale, Scale);
         var action = reveal < 1 ? Command.None : trayHover != Command.None ? trayHover : Focused;
-        string status = TrayCount == 0 ? "右键顶栏箭头可刷新托盘图标" : "拖动排序，点图钉固定到顶栏";
+        string status = TrayCount == 0 ? "右键可刷新托盘图标" : "右键打开菜单，拖动排序，点图钉固定";
         if (TrayTarget(action) is { } item)
         {
             bool pin = IsTrayPin(action);

@@ -17,6 +17,7 @@ internal sealed partial class DesktopSession : ApplicationContext
     internal SystemTray? SystemTray { get; private set; }
     private readonly List<PreviewWindow> windows = [];
     private readonly TaskbarLease taskbar = new();
+    internal UpdateMonitor Updates { get; }
     internal readonly DesktopComposition Composition = new();
     private readonly NotifyIcon tray = new();
     private readonly ContextMenuStrip menu = new();
@@ -66,6 +67,11 @@ internal sealed partial class DesktopSession : ApplicationContext
             StartOnLogin = DesktopOptions.StartupConfigured()
         };
         _ = dispatcher.Handle;
+        Updates = new UpdateMonitor(state =>
+        {
+            if (exiting) return;
+            foreach (var window in windows) window.ReceiveUpdate(state);
+        });
         mediaTimer.Tick += (_, _) => ReadMedia();
         Composition.EffectsChanged += () => Post(() =>
         {
@@ -82,6 +88,7 @@ internal sealed partial class DesktopSession : ApplicationContext
         menu.Items.Add("桌面设置", null, (_, _) => Open(Command.Settings));
         menu.Items.Add("快捷设置", null, (_, _) => Open(Command.Volume));
         menu.Items.Add("更换壁纸…", null, (_, _) => Open(Command.Open));
+        menu.Items.Add("检查更新…", null, (_, _) => Open(Command.CheckNow));
         menu.Items.Add(new ToolStripSeparator());
         var toggle = menu.Items.Add("", null, (_, _) => Change(Command.DesktopMode, null));
         menu.Opening += (_, _) => toggle.Text = options.Desktop ? "切换到窗口预览" : "切换到独立桌面";
@@ -98,6 +105,7 @@ internal sealed partial class DesktopSession : ApplicationContext
         Post(() => _ = SessionControl.Listen(SessionControl.Name, RestoreTaskbar, ExitThread, shutdown.Token));
         UpdateLease();
         Rebuild();
+        Updates.Configure(options.AutoCheckUpdates, startup: true);
         if (mode == "--controls") Post(() => Open(Command.Network));
         if (mode == "--tray") Post(() => Open(Command.Tray));
     }
@@ -191,6 +199,7 @@ internal sealed partial class DesktopSession : ApplicationContext
                 window.FormClosed += (_, _) => { if (!rebuilding && !exiting) Post(ExitThread); };
                 windows.Add(window);
                 window.Show();
+                window.ReceiveUpdate(Updates.Status);
                 window.ReceiveMedia(CurrentTrack);
                 if (SystemTray != null) window.ReceiveTray(SystemTray.Items, true);
             }
@@ -244,9 +253,11 @@ internal sealed partial class DesktopSession : ApplicationContext
             Command.AllScreens => options with { AllScreens = !options.AllScreens },
             Command.TaskbarHide => options with { HideTaskbar = !options.HideTaskbar },
             Command.StartOnLogin => options with { StartOnLogin = !options.StartOnLogin },
+            Command.AutoCheck => options with { AutoCheckUpdates = !options.AutoCheckUpdates },
             _ => source?.CaptureOptions(options) ?? options
         };
         ApplyChange(next, command, source);
+        if (command == Command.AutoCheck) Updates.Configure(options.AutoCheckUpdates);
     }
 
     private void ApplyChange(DesktopOptions next, Command command, PreviewWindow? source)
@@ -296,6 +307,7 @@ internal sealed partial class DesktopSession : ApplicationContext
             exiting = true;
             shutdown.Cancel();
             shutdown.Dispose();
+            Updates.Dispose();
             SystemEvents.DisplaySettingsChanged -= DisplayChanged;
             SystemEvents.PowerModeChanged -= PowerChanged;
             settingsWatch.Unregister(null);

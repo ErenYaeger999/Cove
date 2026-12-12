@@ -53,7 +53,12 @@ internal static class TrayChecks
         scene.Act(Command.Tray);
         Check(scene.State.Panel == Pane.Tray && scene.PopupSurface.Bottom < scene.DockSurface.Top, "tray overlaps Dock");
         foreach (var point in new[] { At(64, 34), At(239, 35), At(101, 84), At(181, 362) })
-            Check(!scene.DockMenuAt(point), "desktop menu leaked into the tray panel");
+            Check(!scene.DockMenuAt(point) && scene.TrayBackgroundAt(point), "tray background menu missing or leaked");
+        Check(!scene.TrayBackgroundAt(At(61, 84)) && !scene.TrayBackgroundAt(At(88, 73)) &&
+            !scene.TrayBackgroundAt(At(283, 35)) && !scene.TrayBackgroundAt(At(326, 36)),
+            "tray background menu stole an application or button");
+        Check(scene.Hit(scene.TrayAnchor(Command.TrayPin + 3)) == Command.TrayIcon + 3,
+            "context key menu anchor missed the focused tray icon");
         Check(scene.DockMenuAt(new(Px(scene.State.Center(scene.State.SettingsIndex)), Px(scene.State.DockY))),
             "Dock settings lost the desktop menu");
         var pin = Hit(88, 73);

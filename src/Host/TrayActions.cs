@@ -6,6 +6,7 @@ internal sealed partial class PreviewWindow
     private Point trayOrigin;
     private bool trayDragging;
     private string? lastTrayClick;
+    private int trayMenuRequest;
 
     internal void ReceiveTray(IReadOnlyList<TrayItem> items, bool header)
     {
@@ -60,7 +61,6 @@ internal sealed partial class PreviewWindow
         if (button is not (MouseButtons.Left or MouseButtons.Right or MouseButtons.Middle)) return;
         if (twice && (lastTrayClick != item.Id || button != MouseButtons.Left)) return;
         lastTrayClick = button == MouseButtons.Left ? item.Id : null;
-        if (button == MouseButtons.Right && scene.State.Panel == Pane.Tray) Run(Command.Close);
         if (!tray.Click(item.Id, button, twice, Cursor.Position))
         {
             TrayNotice("应用已退出或未响应，正在刷新托盘图标。");
@@ -80,20 +80,97 @@ internal sealed partial class PreviewWindow
             // A withdrawal or registration between mouse down and up must
             // never redirect an action to the app that took its place.
             if (!trayDragging && item != null && trayPressed == item.Id)
-                TrayAction(item, IsPinGesture(command, e.Button, ModifierKeys.HasFlag(Keys.Alt)), e.Button, twice);
+            {
+                if (e.Button != MouseButtons.Right)
+                    TrayAction(item, IsPinGesture(command, e.Button, ModifierKeys.HasFlag(Keys.Alt)), e.Button, twice);
+                else if (!twice)
+                {
+                    lastTrayClick = null;
+                    var point = PointToScreen(e.Location);
+                    if (ModifierKeys.HasFlag(Keys.Control)) ShowTrayMenu(tray, item, point);
+                    else RequestTrayMenu(tray, item.Id, point, fallback: true);
+                }
+            }
             return true;
         }
-        if (command != Command.Tray || e.Button != MouseButtons.Right) return false;
-        var menu = new ContextMenuStrip();
-        menu.Items.Add("后台应用", null, (_, _) => OpenFromTray(Command.Tray));
-        menu.Items.Add("刷新托盘图标", null, (_, _) =>
-        {
-            if (!tray.RequestIcons()) TrayNotice("请稍后再刷新。");
-            OpenFromTray(Command.Tray);
-        });
-        menu.Items.Add("取消全部固定", null, (_, _) => TrayNotice(tray.Pin(null)));
-        ShowMenu(menu, e.Location);
+        if (e.Button != MouseButtons.Right || (command != Command.Tray && !scene.TrayBackgroundAt(e.Location)))
+            return false;
+        if (!twice) ShowTrayMenu(tray, null, PointToScreen(e.Location));
         return true;
+    }
+
+    // Dispatch after WinForms has released mouse capture. A successful PostMessage
+    // only acknowledges delivery to the queue. Never steal focus back from an app.
+    private void RequestTrayMenu(SystemTray tray, string id, Point screen, bool fallback)
+    {
+        int request = ++trayMenuRequest;
+        bool Current() => request == trayMenuRequest && !stopping && !IsDisposed && !Suspended &&
+            session?.SystemTray == tray && dockMenu == null;
+        BeginInvoke(async () =>
+        {
+            if (!Current()) return;
+            bool sent = tray.Click(id, MouseButtons.Right, false, screen);
+            if (sent)
+            {
+                if (!fallback) return;
+                await Task.Delay(650);
+                if (!Current() || ActiveForm != this || MouseButtons != MouseButtons.None ||
+                    scene.TrayTarget(scene.Hit(PointToClient(screen)))?.Id != id || tray.HasMenu(id, screen)) return;
+            }
+            if (tray.Items.FirstOrDefault(i => i.Id == id) is not { } item)
+            {
+                TrayNotice("该图标已退出，正在刷新托盘。");
+                tray.Refresh();
+            }
+            else if (fallback) ShowTrayMenu(tray, item, screen);
+            else TrayNotice("应用暂时无法打开菜单。");
+        });
+    }
+
+    private void ShowTrayMenu(SystemTray tray, TrayItem? item, Point screen, bool keyboard = false)
+    {
+        if (inDialog || dockMenu != null || session?.SystemTray != tray) return;
+        trayMenuRequest++;
+        var menu = new DockContextMenu(scene.Scale);
+        bool Valid() => !stopping && session?.SystemTray == tray;
+        if (item != null)
+        {
+            menu.Heading(item.Label ?? "后台应用");
+            menu.AddAction("应用原生菜单", "", () =>
+            {
+                if (Valid()) RequestTrayMenu(tray, item.Id, screen, fallback: false);
+            }, (Bitmap)item.Icon.Clone());
+            menu.AddAction("单击图标", "\uE7C9", () =>
+            {
+                if (Valid()) TrayAction(item, false, MouseButtons.Left, false);
+            });
+            menu.Divider();
+            menu.AddAction(item.Pinned ? "从顶栏取消固定" : "固定到顶栏", item.Pinned ? "\uE77A" : "\uE718", () =>
+            {
+                if (Valid() && tray.Items.Any(i => i.Id == item.Id && i.Pinned == item.Pinned))
+                    TrayNotice(tray.Pin(item.Id));
+            });
+        }
+        else
+        {
+            menu.Heading("后台应用");
+            bool expanded = scene.State.Panel == Pane.Tray && scene.State.Reveal.Target == 1;
+            menu.AddAction(expanded ? "收起后台应用" : "显示后台应用", expanded ? "\uE70E" : "\uE70D", () =>
+            {
+                if (Valid()) Run(Command.Tray);
+            });
+            if (tray.Items.Any(i => i.Pinned))
+                menu.AddAction("取消全部固定", "\uE77A", () => { if (Valid()) TrayNotice(tray.Pin(null)); });
+        }
+        menu.Divider();
+        menu.AddAction("刷新托盘图标", "\uE72C", () =>
+        {
+            if (!Valid()) return;
+            if (!tray.RequestIcons()) TrayNotice("请稍后再刷新。");
+            if (scene.State.Panel != Pane.Tray || scene.State.Reveal.Target == 0) OpenFromTray(Command.Tray);
+        });
+        ShowMenu(menu, PointToClient(menu.Origin(Screen.FromPoint(screen).WorkingArea, screen, context: true)));
+        if (keyboard) menu.Items.Cast<ToolStripItem>().FirstOrDefault(row => row.CanSelect)?.Select();
     }
 
     protected override void OnMouseDoubleClick(MouseEventArgs e)

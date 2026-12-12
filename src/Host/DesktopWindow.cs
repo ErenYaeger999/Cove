@@ -255,6 +255,7 @@ internal sealed partial class PreviewWindow
 
     protected override void OnDeactivate(EventArgs e)
     {
+        trayMenuRequest++;
         base.OnDeactivate(e);
         if (IsDesktop && !stopping && Ready && scene.HasPanel && !inDialog && !DockInteractionActive && !Capture)
             Run(Command.Close);

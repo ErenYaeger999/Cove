@@ -11,6 +11,7 @@ internal sealed record DesktopOptions
     public bool AllScreens { get; init; } = true;
     public bool HideTaskbar { get; init; }
     public bool StartOnLogin { get; init; }
+    public bool AutoCheckUpdates { get; init; }
     public Finish Material { get; init; }
     public int SizeMode { get; init; } = 1;
     public bool Zoom { get; init; } = true;
@@ -109,7 +110,7 @@ internal sealed partial class Scene
         State.MenuBar = options.MenuBar;
         if (!State.Animate) State.Advance(0);
         if (reset) InvalidateMaterial();
-        else if (builtPane == Pane.Desktop || (repaint && IsSettings(builtPane))) ResetPanel();
+        else if (builtPane is Pane.Desktop or Pane.Updates || (repaint && IsSettings(builtPane))) ResetPanel();
         if (Wall != null && HasPanel && panel == null) PreparePanel(State.Panel, State.Selected);
         if (focus != Command.None && HasPanel) keyboard = buttons.FindIndex(b => b.action == focus);
     }

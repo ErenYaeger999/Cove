@@ -208,6 +208,12 @@ internal sealed class SystemTray : IDisposable
 
     [DllImport("user32")] private static extern bool AllowSetForegroundWindow(uint pid);
 
+    internal bool HasMenu(string id, Point screen)
+    {
+        var item = entries.Values.FirstOrDefault(x => x.Id == id);
+        return item is { Alive: true } && TrayPopup.Visible(item.Window, item.Pid, screen);
+    }
+
     internal static (nint W, nint L) Pack(uint version, uint uid, uint message, Point point) =>
         version == 4
             ? ((nint)unchecked((uint)((ushort)point.X | (point.Y << 16))), (nint)((uid << 16) | message))

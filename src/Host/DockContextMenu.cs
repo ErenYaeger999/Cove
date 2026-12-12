@@ -83,7 +83,7 @@ internal sealed class DockContextMenu : ContextMenuStrip
         ResumeLayout(false);
     }
 
-    internal Point Origin(Rectangle work, Point anchor)
+    internal Point Origin(Rectangle work, Point anchor, bool context = false)
     {
         int gap = Px(6);
         var area = Rectangle.Inflate(work, -gap, -gap);
@@ -98,6 +98,12 @@ internal sealed class DockContextMenu : ContextMenuStrip
         // A fixed viewport lets ToolStripDropDownMenu supply its own scroll buttons.
         Size = new Size(width, Math.Min(height, Math.Min(area.Height, Px(430))));
         ResumeLayout(true);
+        if (context)
+        {
+            int x = anchor.X + Width <= area.Right ? anchor.X : anchor.X - Width;
+            int y = anchor.Y + gap + Height <= area.Bottom ? anchor.Y + gap : anchor.Y - gap - Height;
+            return new(Math.Clamp(x, area.Left, area.Right - Width), Math.Clamp(y, area.Top, area.Bottom - Height));
+        }
         return new(Math.Clamp(anchor.X - Width / 2, area.Left, area.Right - Width),
             Math.Clamp(anchor.Y - gap - Height, area.Top, area.Bottom - Height));
     }

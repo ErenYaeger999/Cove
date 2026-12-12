@@ -32,7 +32,9 @@ internal static class FirstRunChecks
                 Check(mode == (desktop ? "--desktop" : "--preview"));
                 var saved = DesktopOptions.Read(path);
                 Check(File.Exists(path) && saved.Desktop == desktop && !saved.HideTaskbar &&
-                    !saved.StartOnLogin && saved.WallpaperPath == null);
+                    !saved.StartOnLogin && !saved.AutoCheckUpdates && saved.WallpaperPath == null);
+                saved = saved with { AutoCheckUpdates = true };
+                Check(saved.Write(path));
                 mode = null;
                 Check(FirstRun.TryBegin(ref mode, path, Unexpected, UnexpectedWrite) && mode == null);
                 Check(DesktopOptions.Read(path) == saved);

@@ -174,6 +174,14 @@ internal sealed partial class Scene
                 int source = action switch { Command.Settings => 7, Command.Bin => 8, _ => i };
                 g.DrawImage(icons[source], tile);
                 caption = Interaction.Labels[source];
+                if (source == 7 && UpdateAvailable)
+                {
+                    float size = tile.Width * .21f;
+                    var dot = new RectangleF(tile.Right - size, tile.Top - size * .1f, size, size);
+                    Glass.Fill(g, RectangleF.Inflate(dot, 1.5f, 1.5f), size, Color.White);
+                    Glass.Fill(g, dot, size, Blue);
+                    caption = "设置 · 有新版本";
+                }
             }
 
             if (app?.Running == true || (!live && running.Contains(i)) || (State.Selected == i && HasPanel))

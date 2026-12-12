@@ -18,6 +18,8 @@ internal static class Program
                     return TaskbarLease.Watch(parent, token, args[3] == "all");
                 case ["--test"]:
                     FirstRunChecks.Run();
+                    ReleaseFeedChecks.Run();
+                    UpdateChecks.Run();
                     WallpaperChecks.Run();
                     GlassChecks.Run();
                     DesktopChecks.Run();

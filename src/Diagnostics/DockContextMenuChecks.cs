@@ -29,6 +29,14 @@ internal static class DockContextMenuChecks
                 "literal ampersand in a window title turned into an accelerator");
             Check(Math.Abs(origin.X + menu.Width / 2 - anchor.X) <= 1 && origin.Y + menu.Height < anchor.Y,
                 "popup not centered above the icon");
+            var corner = new Point(work.Right - 15, work.Top + 12);
+            var below = menu.Origin(work, corner, context: true);
+            Check(below.Y > corner.Y && below.X + menu.Width <= corner.X &&
+                work.Contains(new Rectangle(below, menu.Size)), "tray menu crossed the right edge");
+            var lower = new Point(work.Left + 20, work.Bottom - 1);
+            var above = menu.Origin(work, lower, context: true);
+            Check(above.Y + menu.Height < lower.Y && work.Contains(new Rectangle(above, menu.Size)),
+                "tray menu crossed the bottom edge");
             Check(menu.Width / scale is >= 260 and <= 300 && row.Height / scale is >= 34 and <= 36 &&
                 row.Bounds.Right <= menu.Width, "DPI sizing or horizontal text overflow");
             row.PerformClick();
