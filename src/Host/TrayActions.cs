@@ -7,6 +7,47 @@ internal sealed partial class PreviewWindow
     private bool trayDragging;
     private string? lastTrayClick;
     private int trayMenuRequest;
+    private const int TrayMenuDelay = 650;
+    internal sealed record NativeTrayMenu(int Request, string Id, Point Anchor, long Started)
+    {
+        internal bool KeepsPanelOpen(int current, long now, bool visible, bool expectedOwner) =>
+            Request == current && (visible || (expectedOwner && now - Started <= TrayMenuDelay));
+    }
+    private NativeTrayMenu? nativeTrayMenu;
+    private bool trayWithoutFocus, trayButtonHeld;
+
+    // A third-party menu often activates its hidden owner *before* the menu
+    // exists. Limit the exception to the request made from this open panel.
+    private bool GivingFocusToTrayMenu(nint destination)
+    {
+        if (nativeTrayMenu is not { } menu || menu.Request != trayMenuRequest ||
+            scene.State.Panel != Pane.Tray || scene.State.Reveal.Target == 0 ||
+            session?.SystemTray is not { } tray) return false;
+        var foreground = destination != 0 ? destination : RunningApps.ForegroundRoot;
+        bool expected = foreground == 0 || foreground == Handle || tray.OwnsWindow(menu.Id, foreground);
+        return menu.KeepsPanelOpen(trayMenuRequest, Environment.TickCount64, tray.HasMenu(menu.Id, menu.Anchor), expected);
+    }
+
+    // A native menu can return focus to its own process. In that case we
+    // won't get another Deactivate when the user clicks outside the panel.
+    private void CheckTrayDismissal(Point client)
+    {
+        if (!trayWithoutFocus) return;
+        if (scene.State.Panel != Pane.Tray || scene.State.Reveal.Target == 0 || ActiveForm == this ||
+            nativeTrayMenu is not { } menu || session?.SystemTray is not { } tray)
+        {
+            trayWithoutFocus = false;
+            return;
+        }
+        bool down = GetAsyncKeyState((int)Keys.LButton) < 0 || GetAsyncKeyState((int)Keys.RButton) < 0 ||
+            GetAsyncKeyState((int)Keys.MButton) < 0;
+        if (down == trayButtonHeld) return;
+        trayButtonHeld = down;
+        if (!down || scene.PopupSurface.Contains(client) || scene.HeaderDirty.Contains(client) ||
+            tray.HasMenu(menu.Id, menu.Anchor)) return;
+        trayWithoutFocus = false;
+        Run(Command.Close);
+    }
 
     internal void ReceiveTray(IReadOnlyList<TrayItem> items, bool header)
     {
@@ -109,14 +150,18 @@ internal sealed partial class PreviewWindow
         BeginInvoke(async () =>
         {
             if (!Current()) return;
+            if (IsDesktop && scene.State.Panel == Pane.Tray && scene.State.Reveal.Target == 1)
+                nativeTrayMenu = new(request, id, screen, Environment.TickCount64);
             bool sent = tray.Click(id, MouseButtons.Right, false, screen);
             if (sent)
             {
-                if (!fallback) return;
-                await Task.Delay(650);
-                if (!Current() || ActiveForm != this || MouseButtons != MouseButtons.None ||
-                    scene.TrayTarget(scene.Hit(PointToClient(screen)))?.Id != id || tray.HasMenu(id, screen)) return;
+                await Task.Delay(TrayMenuDelay);
+                if (!Current() || tray.HasMenu(id, screen)) return;
+                nativeTrayMenu = null;
+                if (!fallback || ActiveForm != this || MouseButtons != MouseButtons.None ||
+                    scene.TrayTarget(scene.Hit(PointToClient(screen)))?.Id != id) return;
             }
+            else nativeTrayMenu = null;
             if (tray.Items.FirstOrDefault(i => i.Id == id) is not { } item)
             {
                 TrayNotice("该图标已退出，正在刷新托盘。");

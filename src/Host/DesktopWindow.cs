@@ -14,6 +14,7 @@ internal sealed partial class PreviewWindow
     private readonly Timer revealTimer = new();
     private long nextGeometry;
     private bool passHeader;
+    private nint activationDestination;
     [DllImport("user32")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32")] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int w, int h, uint flags);
     private readonly DockRevealTrigger trigger = new();
@@ -200,6 +201,7 @@ internal sealed partial class PreviewWindow
         var current = refresh ? DesktopVisibility.Read(display, Bounds, dock, height, occlusion) : occlusion;
         if (refresh) nextGeometry = now + 430;
         var p = PointToClient(Cursor.Position);
+        CheckTrayDismissal(p);
         bool hold = scene.HasPanel || DockInteractionActive || inDialog || Capture;
         bool auto = scene.Options.DockAutoHide;
         bool dockVisible = trigger.Visible(now, auto, current.FullScreen, hold, p, ClientSize, dock, scene.Scale);
@@ -228,13 +230,16 @@ internal sealed partial class PreviewWindow
         // fighting a full-screen application on every timer tick.
         if (wasFull != current.FullScreen && (scene.State.MenuBar || !current.FullScreen))
             SetWindowPos(Handle, -1, 0, 0, 0, 0, 0x213);
-        int interval = nearHeader ? 70 : current.FullScreen ? 900 : auto ? 65 : 550;
+        int interval = trayWithoutFocus ? 40 : nearHeader ? 70 : current.FullScreen ? 900 : auto ? 65 : 550;
         if (revealTimer.Interval != interval) revealTimer.Interval = interval;
     }
 
     private bool DesktopMessage(ref Message m)
     {
         if (!IsDesktop || stopping || !Ready) return false;
+        // WM_ACTIVATE identifies the incoming window even if the system
+        // foreground window is temporarily null during a focus transfer.
+        if (m.Msg == 0x06) activationDestination = (m.WParam & 0xffff) == 0 ? m.LParam : 0;
         if ((m.Msg == 0x18 && m.WParam == 0) || (m.Msg == 5 && m.WParam == 1))
             backdrop?.Hide(); // WM_SHOWWINDOW / SIZE_MINIMIZED
         if (m.Msg == 0x18 && m.WParam != 0) Invalidate();
@@ -255,8 +260,17 @@ internal sealed partial class PreviewWindow
 
     protected override void OnDeactivate(EventArgs e)
     {
+        bool menuFocus = IsDesktop && !stopping && Ready && GivingFocusToTrayMenu(activationDestination);
+        activationDestination = 0;
         trayMenuRequest++;
         base.OnDeactivate(e);
+        if (menuFocus)
+        {
+            trayWithoutFocus = true;
+            trayButtonHeld = false;
+            revealTimer.Interval = 40;
+            return;
+        }
         if (IsDesktop && !stopping && Ready && scene.HasPanel && !inDialog && !DockInteractionActive && !Capture)
             Run(Command.Close);
     }

@@ -10,6 +10,11 @@ internal static class TrayChecks
 
     internal static void Run()
     {
+        var menu = new PreviewWindow.NativeTrayMenu(2, "owner", new(55, 120), 1000);
+        Check(menu.KeepsPanelOpen(2, 1040, false, true), "tray closed before native menu appeared");
+        Check(menu.KeepsPanelOpen(2, 3000, true, false), "visible native popup dismissed the tray");
+        Check(!menu.KeepsPanelOpen(2, 1040, false, false) && !menu.KeepsPanelOpen(2, 3000, false, true) &&
+            !menu.KeepsPanelOpen(3, 1040, true, true), "stale or unrelated focus change kept the tray open");
         var negative = new Point(-132, 61);
         var legacy = SystemTray.Pack(3, 0x10001, 0x205, negative);
         var modern = SystemTray.Pack(4, 0x4123, 0x7b, negative);

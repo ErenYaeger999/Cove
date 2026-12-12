@@ -214,6 +214,9 @@ internal sealed class SystemTray : IDisposable
         return item is { Alive: true } && TrayPopup.Visible(item.Window, item.Pid, screen);
     }
 
+    internal bool OwnsWindow(string id, nint window) =>
+        window != 0 && entries.Values.Any(item => item.Id == id && item.Alive && item.Pid == TrayBridge.Owner(window));
+
     internal static (nint W, nint L) Pack(uint version, uint uid, uint message, Point point) =>
         version == 4
             ? ((nint)unchecked((uint)((ushort)point.X | (point.Y << 16))), (nint)((uid << 16) | message))
