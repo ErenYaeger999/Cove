@@ -1,4 +1,4 @@
-param([switch]$Publish, [switch]$Test, [switch]$Render)
+param([switch]$Publish, [switch]$Test, [switch]$Render, [switch]$Package)
 $ErrorActionPreference = 'Stop'
 $localSdk = Join-Path $PSScriptRoot '.local/sdk.txt'
 $sdk = if ($env:COVE_DOTNET) { $env:COVE_DOTNET }
@@ -12,7 +12,7 @@ try {
     if ($LASTEXITCODE) { throw 'Cove restore failed.' }
     & $sdk build $project -c Release --no-restore
     if ($LASTEXITCODE) { throw 'Cove build failed.' }
-    if ($Test) {
+    if ($Test -or $Package) {
         & $sdk 'src/bin/Release/net10.0-windows/win-x64/Cove.dll' --test
         if ($LASTEXITCODE) { throw 'Cove verification failed.' }
     }
@@ -23,5 +23,8 @@ try {
     if ($Render) {
         & $sdk 'src/bin/Release/net10.0-windows/win-x64/Cove.dll' --render '.local/preview'
         if ($LASTEXITCODE) { throw 'Cove snapshot failed.' }
+    }
+    if ($Package) {
+        & "$PSScriptRoot/tools/Package.ps1" -Sdk $sdk
     }
 } finally { Pop-Location }
