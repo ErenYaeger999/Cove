@@ -4,7 +4,7 @@ param(
     [ValidateRange(5,1800)] [int] $IdleSeconds = 60,
     [ValidateRange(5,1800)] [int] $SweepSeconds = 20,
     [ValidateRange(5,1800)] [int] $PopupSeconds = 12,
-    [ValidateSet('idle','sweep','popup')] [string[]] $Modes = @('idle','sweep','popup')
+    [ValidateSet('idle','sweep','popup','live')] [string[]] $Modes = @('live','sweep','popup')
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -14,7 +14,7 @@ $folder = Join-Path $root ('.local/bench-' + (Get-Date -Format 'yyyyMMdd-HHmmss-
 $null = New-Item -ItemType Directory -Path $folder
 Write-Host "Cove raw measurements in $folder"
 foreach ($mode in $Modes) {
-    $duration = switch ($mode) { 'idle' { $IdleSeconds } 'sweep' { $SweepSeconds } 'popup' { $PopupSeconds } }
+    $duration = switch ($mode) { 'idle' { $IdleSeconds } 'live' { $IdleSeconds } 'sweep' { $SweepSeconds } 'popup' { $PopupSeconds } }
     $report = Join-Path $folder "$mode.frames.json"
     $stats = Join-Path $folder "$mode.resources.json"
     $arguments = "--probe $mode $($duration + 13) $mode.frames.json"
@@ -26,6 +26,7 @@ foreach ($mode in $Modes) {
         $frames = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
         if ($frames.Fallback -or $frames.Frames -lt (1 + $frames.Ticks) -or
             ($mode -eq 'idle' -and $frames.Ticks -ne 0) -or
+            ($mode -eq 'live' -and ($frames.Ticks -ne 0 -or $frames.ShellUpdates -lt 1)) -or
             ($mode -eq 'sweep' -and $frames.Ticks -lt $duration) -or
             ($mode -eq 'popup' -and ($frames.OpenCount -lt 2 -or $frames.Intervals -lt $duration))) {
             throw "Unexpected frame counts or unavailable wallpaper. Review $report."

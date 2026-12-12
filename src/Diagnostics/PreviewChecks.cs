@@ -93,6 +93,57 @@ internal static class PreviewChecks
         Expect(!s.Moving && !scene.HasPanel, "Reduced motion close failed.");
         scene.Act(Command.Settings);
         Expect(s.Panel == Pane.Wallpaper && !s.Moving, "Hidden header blocked access.");
+        CheckDesktop();
+    }
+
+    private static void CheckDesktop()
+    {
+        AppLink[] pins = [new("First", "first.lnk", "first.exe", "shared"), new("Second", "second.lnk", "second.exe", "shared")];
+        AppWindow[] windows = [new(1,"Second","SECOND.EXE",null,false), new(2,"One","one.exe",null,false),
+            new(3,"Second","second.exe","shared",true), new(4,"Two","two.exe",null,false)];
+        var apps = DockModel.Group(pins, windows, []);
+        Expect(apps.Length == 4 && !apps[0].Running && apps[1].Active && apps[1].Windows.Count == 2, "Duplicate pin grouping.");
+        var reordered = DockModel.Group(pins, windows.Reverse().ToArray(), apps);
+        Expect(apps.Select(a => a.Key).SequenceEqual(reordered.Select(a => a.Key)), "Focus reordered Dock.");
+        using var scene = new Scene();
+        var s = scene.State;
+        scene.SetApps(apps, new());
+        scene.SetBackground(new Bitmap(808, 608, Glass.Argb), 1, true);
+        Expect(s.Count == 7 && scene.IconCommand(1) == Command.App && scene.IconCommand(5) == Command.Settings, "Live Dock layout.");
+        foreach (var command in new[] { Command.Input, Command.Power, Command.Volume, Command.Network, Command.Clock })
+        {
+            float x = command == Command.Clock ? 740 : 808 - 198 - 40 * (Command.Network - command);
+            Expect(scene.Hit(new((int)x, 17)) == command, "Unreachable status icon.");
+            scene.Act(command);
+            Finish(s);
+            Expect(s.Panel == (command == Command.Clock ? Pane.Calendar : Pane.Controls), "Wrong status panel.");
+            using (scene.Snapshot()) { }
+            if (command == Command.Clock) continue;
+            int left = 808 - 362 - 14;
+            Expect(scene.Hit(new(left + 100, 48 + 90)) == Command.SystemNetwork, "Network link missing.");
+            Expect(scene.Hit(new(left + 100, 48 + 152)) == Command.SystemPower, "Power link missing.");
+            Expect(scene.Hit(new(left + 100, 48 + 214)) == Command.SystemInput, "Input link missing.");
+            Expect(scene.Hit(new(left + 100, 48 + 276)) == Command.SystemVolume, "Volume link missing.");
+            Expect(scene.Hit(new(left + 60, 48 + 334)) == Command.Mute, "Mute button missing.");
+            Expect(scene.Hit(new(left + 322, 48 + 334)) == Command.Louder, "Volume increase missing.");
+            Expect(scene.VolumeAt(new(left + 226, 48 + 334)) == 50 && scene.VolumeAt(new(left + 500, 0), true) == 100, "Volume drag mapping.");
+        }
+        scene.Act(Command.Close); Finish(s);
+        scene.Act(Command.Volume); Finish(s);
+        scene.SetStatus(new("EN", null, false, null, false, false, false));
+        using (scene.Snapshot()) { }
+        scene.Act(Command.Close); Finish(s);
+        var many = Enumerable.Range(0, 50).Select(i => new AppLink("App " + i, i + ".lnk", null, null)).ToArray();
+        scene.SetApps(DockModel.Group(many, [], []), new());
+        Expect(s.Dock.Left >= 20 && scene.IconCommand(s.Count - 3) == Command.More, "Overflow access.");
+        scene.Act(Command.More); Finish(s);
+        using (scene.Snapshot()) { }
+        scene.Act(Command.Next);
+        Expect(s.Panel == Pane.Apps && !s.Moving, "Page change re-opened launcher.");
+        scene.Act(Command.Settings);
+        scene.SetApps(apps, new());
+        Expect(s.Selected == s.SettingsIndex, "Settings anchor not updated.");
+        using (scene.Snapshot()) { }
     }
 
     internal static void Render(string folder)
@@ -100,6 +151,14 @@ internal static class PreviewChecks
         Directory.CreateDirectory(folder);
         using var scene = new Scene();
         string path = Wallpaper.SystemPath() ?? throw new FileNotFoundException("Missing Windows wallpaper.");
+        var apps = DockModel.Group(TaskbarPins.Read(), RunningApps.Read(), []);
+        var images = new Dictionary<string, Bitmap>();
+        foreach (var app in apps)
+            if (AppArtwork.Load(app.Pin, app.Windows.FirstOrDefault(), 96) is { } icon) images[app.Key] = icon;
+        using var status = new SystemStatus(() => { });
+        scene.SetStatus(status.Read());
+        scene.SetApps(apps, images);
+        Console.WriteLine($"Pins {apps.Count(a => a.Pin != null)}, windows {apps.Sum(a => a.Windows.Count)}, groups {apps.Length}, icons {images.Count}.");
         scene.SetBackground(Wallpaper.Load(path, 1440, 810), 1.25f, true);
         void Save(string name)
         {
@@ -108,15 +167,22 @@ internal static class PreviewChecks
             frame.Save(Path.Combine(folder, name + ".png"), ImageFormat.Png);
         }
         Save("desktop");
-        scene.State.PointTo(4, scene.State.Center(4));
+        int middle = scene.State.Count / 2;
+        scene.State.PointTo(middle, scene.State.Center(middle));
         Save("hover");
         scene.State.Leave();
-        scene.State.PointTo(7, scene.State.Center(7));
+        scene.State.PointTo(scene.State.SettingsIndex, scene.State.Center(scene.State.SettingsIndex));
         Save("settings");
         scene.State.Leave();
         scene.Act(Command.Appearance);
         Save("appearance");
         scene.Act(Command.Wallpaper);
         Save("wallpaper");
+        scene.Act(Command.Network);
+        Save("controls");
+        scene.Act(Command.Clock);
+        Save("calendar");
+        scene.Act(Command.Icons);
+        Save("launcher");
     }
 }

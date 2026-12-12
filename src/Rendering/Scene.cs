@@ -33,8 +33,8 @@ internal sealed partial class Scene : IDisposable
     private static readonly Color Blue = Color.FromArgb(31, 105, 235);
     internal long Frames { get; private set; }
     internal bool HasPanel => State.Panel != Pane.None;
-    internal Rectangle DockDirty => Rectangle.FromLTRB((int)((State.Dock.Left - 32) * Scale),
-        (int)((State.Dock.Top - 95) * Scale), (int)((State.Dock.Right + 32) * Scale), Wall.Height);
+    internal Rectangle DockDirty => Rectangle.FromLTRB((int)((State.Dock.Left - 150) * Scale),
+        (int)((State.Dock.Top - 95) * Scale), (int)((State.Dock.Right + 150) * Scale), Wall.Height);
 
     internal void SetBackground(Bitmap bitmap, float dpi, bool system, bool fallback = false)
     {
@@ -44,11 +44,12 @@ internal sealed partial class Scene : IDisposable
         Fallback = fallback;
         Scale = MathF.Min(dpi, Math.Min(bitmap.Width / 808f, bitmap.Height / 608f));
         State.Layout(bitmap.Width / Scale, bitmap.Height / Scale);
+        LayoutApps();
         InvalidateMaterial();
         darkLeft = Sample(0, Math.Min(Wall.Width, (int)(104 * Scale)));
-        darkRight = Sample(Wall.Width - (int)(324 * Scale), Wall.Width);
+        darkRight = Sample(Wall.Width - (int)(365 * Scale), Wall.Width);
         if (HasPanel) PreparePanel(State.Panel, State.Selected);
-        else PreparePanel(settingsPage, Interaction.SettingsIndex);
+        else PreparePanel(settingsPage, State.SettingsIndex);
     }
 
     // Each text group picks its own polarity. The scrim is continuous between them.
@@ -69,6 +70,8 @@ internal sealed partial class Scene : IDisposable
     {
         plate?.Dispose();
         plate = null;
+        controlsGlass?.Dispose();
+        controlsGlass = null;
         settingsGlass?.Dispose();
         settingsGlass = null;
         ResetPanel();
@@ -133,28 +136,7 @@ internal sealed partial class Scene : IDisposable
         Color left = darkLeft ? Ink : Color.White, right = darkRight ? Ink : Color.White;
         Logo(g, 19, 7, 21, left);
         Text(g, "Cove", 45, 17, 15, left, true);
-        var stamp = DateTime.Now;
-        Text(g, stamp.ToString("M月d日  ddd   HH:mm", System.Globalization.CultureInfo.GetCultureInfo("zh-CN")), w - 17, 17, 13.5f, right, false, StringAlignment.Far);
-        using var lines = new Pen(right, 1.65f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
-        float cx = w - 193;
-        // Compact status illustrations for this preview, with no system polling.
-        for (int i = 0; i < 3; i++)
-        {
-            float r = 5 + i * 4;
-            g.DrawArc(lines, cx - r, 24 - r, r * 2, r * 2, 230, 80);
-        }
-        using var dot = new SolidBrush(right);
-        g.FillEllipse(dot, cx - 1.35f, 22, 2.7f, 2.7f);
-        cx -= 34;
-        g.FillPolygon(dot, [new PointF(cx - 9, 15), new(cx - 6, 15), new(cx, 10), new(cx, 24), new(cx - 6, 20), new(cx - 9, 20)]);
-        g.DrawArc(lines, cx - 4, 13, 8, 8, -52, 104);
-        g.DrawArc(lines, cx - 8, 10, 16, 14, -48, 96);
-        cx -= 35;
-        using var battery = Glass.Round(new(cx - 11, 12, 21, 10), 2.5f);
-        g.DrawPath(lines, battery);
-        g.DrawLine(lines, cx + 12.8f, 15.5f, cx + 12.8f, 18.5f);
-        Glass.Fill(g, new(cx - 9, 14, 14, 6), 1, right);
-        Text(g, "中", cx - 35, 17, 13.5f, right, false, StringAlignment.Center);
+        DrawStatus(g, right);
     }
 
     private void BakePlate()
@@ -168,39 +150,6 @@ internal sealed partial class Scene : IDisposable
         Glass.Shadow(g, new(pad, pad, d.Width, d.Height), r, Scale);
         using var slab = Glass.Bake(Wall, d, r, Scale, State.Material);
         g.DrawImageUnscaled(slab, pad, pad);
-    }
-
-    private void DrawDock(Graphics g)
-    {
-        float density = State.Density;
-        float cy = State.DockY;
-        float x = State.Width / 2;
-        using var split = new Pen(Color.FromArgb(75, 31, 45, 79), 1);
-        foreach (var sign in new[] { -1, 1 })
-        {
-            var dx = sign * 231 * density;
-            g.DrawLine(split, x + dx, cy - 17 * density, x + dx, cy + 17 * density);
-        }
-        for (int i = 0; i < icons.Length; i++)
-        {
-            RectangleF tile = State.Tile(i);
-            float mid = tile.X + tile.Width / 2;
-            g.DrawImage(icons[i], tile);
-            if (running.Contains(i) || (State.Selected == i && HasPanel))
-            {
-                var p = new RectangleF(mid - 2, cy + 27 * density, 4, 4);
-                Glass.Fill(g, RectangleF.Inflate(p, .65f, .65f), 3, Color.FromArgb(100, 255, 255, 255));
-                Glass.Fill(g, p, 2, Color.FromArgb(218, 14, 23, 44));
-            }
-            if (i == State.Hover && !HasPanel)
-            {
-                string caption = Interaction.Labels[i];
-                float width = 30 + caption.Length * 14;
-                float y = State.Dock.Top - 48 - density * State.Strength.Value * 13;
-                Glass.Fill(g, new(mid - width / 2, y, width, 32), 13, Color.FromArgb(226, 21, 29, 53));
-                Text(g, caption, mid, y + 15.5f, 14, Color.White, false, StringAlignment.Center);
-            }
-        }
     }
 
     public void Paint(Graphics g, Rectangle dirty)
@@ -247,6 +196,8 @@ internal sealed partial class Scene : IDisposable
     {
         Wall?.Dispose();
         foreach (var icon in icons) icon.Dispose();
+        foreach (var icon in appIcons.Values) icon.Dispose();
+        appIcons.Clear();
         InvalidateMaterial();
     }
 }

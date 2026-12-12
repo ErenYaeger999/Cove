@@ -58,24 +58,36 @@ internal sealed class PanelMotion
 }
 
 internal enum Finish { Clear, Frost, Solid }
-internal enum Pane { None, About, Appearance, Wallpaper, Apps, Calendar, Info }
+internal enum Pane { None, About, Appearance, Wallpaper, Apps, Calendar, Info, Controls }
 internal enum Command
 {
     None, Close, About, Settings, Appearance, Wallpaper, Open, Follow, Personalize,
-    Clear, Frost, Solid, Small, Medium, Large, Zoom, Animate, MenuBar, Icons = 100
+    Clear, Frost, Solid, Small, Medium, Large, Zoom, Animate, MenuBar,
+    Input, Power, Volume, Network, Clock, SystemInput, SystemPower, SystemVolume, SystemNetwork,
+    Quiet, Louder, Mute, Previous, Next, More, Bin, Icons = 100, App = 1000
 }
 
 internal sealed class Interaction
 {
     public static readonly string[] Labels =
         ["启动台", "文件", "浏览器", "照片", "音乐", "终端", "日历", "设置", "回收站"];
-    public const int SettingsIndex = 7;
+    public int Count { get; private set; } = 9;
+    public int SettingsIndex => Count - 2;
+    public int MaxSlots => Math.Max(6, (int)(((Width - 54) / .72f - 56) / 64));
+    public void SetCount(int count)
+    {
+        if (Count == count) return;
+        Count = count;
+        if (Panel is Pane.Appearance or Pane.Wallpaper) Selected = SettingsIndex;
+        Leave();
+        Strength.Snap();
+    }
     public float Width { get; private set; }
     public float Height { get; private set; }
     public Finish Material = Finish.Clear;
     public int SizeMode = 1;
     public bool Zoom = true, Animate = true, MenuBar = true;
-    public float Density => SizeMode switch { 0 => .87f, 2 => 1.13f, _ => 1f };
+    public float Density => Math.Min((Width - 54) / (64 * Count + 56), SizeMode switch { 0 => .87f, 2 => 1.13f, _ => 1f });
     public int Hover { get; private set; } = -1;
     public int Selected { get; private set; } = -1;
     public Pane Panel { get; private set; }
@@ -85,8 +97,8 @@ internal sealed class Interaction
     public bool Moving => Strength.Moving || Focus.Moving || Reveal.Moving;
     public float Pitch => 64 * Density;
     public float DockY => Height - 19 - 38 * Density;
-    public RectangleF Dock => new(Width / 2 - 316 * Density, DockY - 38 * Density, 632 * Density, 76 * Density);
-    public float Center(int i) => Width / 2 + ((i - 4) * 64 + (i == 0 ? -14 : i == 8 ? 14 : 0)) * Density;
+    public RectangleF Dock => new(Width / 2 - (32 * Count + 28) * Density, DockY - 38 * Density, (64 * Count + 56) * Density, 76 * Density);
+    public float Center(int i) => Width / 2 + ((i - (Count - 1) * .5f) * 64 + (i == 0 ? -14 : i == Count - 1 ? 14 : 0)) * Density;
 
     public void Layout(float width, float height)
     {
@@ -103,7 +115,7 @@ internal sealed class Interaction
         var area = Dock;
         if (Hover != -1) area.Y -= 20 * Density;
         if (y < area.Top || y > Dock.Bottom || x < area.Left || x > area.Right) return -1;
-        for (int i = 0; i < Labels.Length; i++)
+        for (int i = 0; i < Count; i++)
             if (MathF.Abs(x - Center(i)) <= Pitch / 2) return i;
         return -1;
     }
@@ -112,7 +124,7 @@ internal sealed class Interaction
     {
         if (index < 0) { Leave(); return; }
         Hover = index;
-        Focus.Target = Zoom ? Math.Clamp(x, Center(0), Center(8)) : Center(index);
+        Focus.Target = Zoom ? Math.Clamp(x, Center(0), Center(Count - 1)) : Center(index);
         if (Strength.Value < .01f || !Zoom) Focus.Snap();
         Strength.Target = Zoom ? 1 : 0;
     }

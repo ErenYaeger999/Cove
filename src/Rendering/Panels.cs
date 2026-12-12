@@ -14,7 +14,7 @@ internal sealed partial class Scene
     internal void Act(Command command)
     {
         if (command == Command.None) return;
-        if (command == Command.Icons + Interaction.SettingsIndex) command = Command.Settings;
+        if (command == Command.Icons + 7) command = Command.Settings;
         var focus = Focused;
         bool refresh = false;
         if (command >= Command.Icons)
@@ -23,7 +23,7 @@ internal sealed partial class Scene
             if (i is < 0 or > 8) return;
             switch (i)
             {
-                case 0: State.Show(Pane.Apps, 0); break;
+                case 0: appPage = 0; State.Show(Pane.Apps, 0); refresh = true; break;
                 case 6: State.Show(Pane.Calendar, 6); break;
                 default: running.Add(i); State.Show(Pane.Info, i); break;
             }
@@ -31,11 +31,27 @@ internal sealed partial class Scene
         else switch (command)
             {
                 case Command.Close: State.Show(Pane.None); break;
-                case Command.Settings: State.Show(settingsPage, Interaction.SettingsIndex); break;
+                case Command.Input or Command.Power or Command.Volume or Command.Network:
+                    if (State.Panel != Pane.Controls || command == selectedStatus || State.Reveal.Target == 0)
+                        State.Show(Pane.Controls);
+                    selectedStatus = command;
+                    refresh = true;
+                    break;
+                case Command.Clock: State.Show(Pane.Calendar); break;
+                case Command.More:
+                    appPage = Math.Min(VisibleApps / 8, PageCount - 1);
+                    if (State.Panel != Pane.Apps || State.Reveal.Target == 0) State.Show(Pane.Apps, 0);
+                    refresh = true;
+                    break;
+                case Command.Next or Command.Previous:
+                    appPage = Math.Clamp(appPage + (command == Command.Next ? 1 : -1), 0, PageCount - 1);
+                    refresh = true;
+                    break;
+                case Command.Settings: State.Show(settingsPage, State.SettingsIndex); break;
                 case Command.Appearance or Command.Wallpaper:
                     settingsPage = command == Command.Appearance ? Pane.Appearance : Pane.Wallpaper;
                     if (settingsPage != State.Panel || State.Reveal.Target == 0)
-                        State.Show(settingsPage, Interaction.SettingsIndex);
+                        State.Show(settingsPage, State.SettingsIndex);
                     break;
                 case Command.About: State.Show(Pane.About); break;
                 case Command.Clear or Command.Frost or Command.Solid:
@@ -68,14 +84,14 @@ internal sealed partial class Scene
         if (State.MenuBar && y < 35)
         {
             if (x >= 12 && x < 104) return Command.About;
-            if (x > State.Width - 165) return Command.Icons + 6;
+            for (Command cmd = Command.Input; cmd <= Command.Clock; cmd++) if (Hotspot(cmd).Contains(x, y)) return cmd;
         }
         int icon = State.IndexAt(x, y);
-        if (icon >= 0) return Command.Icons + icon;
+        if (icon >= 0) return IconCommand(icon);
         if (HasPanel && panel != null)
         {
             float localX = (pixel.X - panelArea.X) / Scale;
-            float localY = (pixel.Y - panelArea.Y) / Scale - Lift * (1 - State.Reveal.Value);
+            float localY = (pixel.Y - panelArea.Y) / Scale - SlideDistance * (1 - State.Reveal.Value);
             if (localX >= 0 && localX < panelArea.Width / Scale && localY >= 0 && localY < panelArea.Height / Scale)
             {
                 if (State.Reveal.Target == 0 || State.Reveal.Value < .65f) return Command.None;
@@ -102,7 +118,9 @@ internal sealed partial class Scene
         get
         {
             var bounds = Rectangle.Inflate(panelArea, Padding + 1, Padding + 1);
-            bounds.Height += (int)Math.Ceiling(Lift * Scale);
+            int travel = (int)Math.Ceiling(Math.Abs(SlideDistance) * Scale);
+            if (FromTop) bounds.Y -= travel;
+            bounds.Height += travel;
             return Rectangle.Intersect(bounds, new Rectangle(Point.Empty, Wall.Size));
         }
     }
@@ -129,6 +147,7 @@ internal sealed partial class Scene
         float h = pane switch
         {
             Pane.Wallpaper or Pane.Appearance => 402,
+            Pane.Controls => Status.VolumePercent == null ? 325 : 374,
             Pane.Apps => 326,
             Pane.Calendar => 350,
             Pane.Info => 204,
@@ -137,11 +156,22 @@ internal sealed partial class Scene
         float anchor = index >= 0 ? State.Center(index) : State.Width / 2;
         float x = Math.Clamp(anchor - w / 2, 26, State.Width - w - 26);
         float y = State.Dock.Top - 50 - h;
+        if (FromTop) { x = State.Width - w - 14; y = 48; }
         panelArea = Physical(new(x, y, w, h));
         if (IsSettings(pane))
         {
             settingsGlass ??= BakePopup();
             panel = (Bitmap)settingsGlass.Clone();
+        }
+        else if (pane == Pane.Controls)
+        {
+            if (controlsGlass != null && controlsGlass.Height != panelArea.Height + Padding * 2)
+            {
+                controlsGlass.Dispose();
+                controlsGlass = null;
+            }
+            controlsGlass ??= BakePopup();
+            panel = (Bitmap)controlsGlass.Clone();
         }
         else panel = BakePopup();
         using var g = Graphics.FromImage(panel);
@@ -175,7 +205,7 @@ internal sealed partial class Scene
         }
         if (IsSettings(pane))
         {
-            g.DrawImage(icons[Interaction.SettingsIndex], new RectangleF(22, 18, 32, 32));
+            g.DrawImage(icons[7], new RectangleF(22, 18, 32, 32));
             Text(g, "桌面设置", 62, 34, 19, Ink, true);
             using var divider = new Pen(Color.FromArgb(34, Ink), 1);
             g.DrawLine(divider, 22, 101, 340, 101);
@@ -194,6 +224,7 @@ internal sealed partial class Scene
             string title = pane switch
             {
                 Pane.Apps => "启动台",
+                Pane.Controls => "快捷设置",
                 Pane.Calendar => DateTime.Today.ToString("yyyy 年 M 月"),
                 Pane.Info => "窗口预览",
                 _ => "Cove"
@@ -228,7 +259,9 @@ internal sealed partial class Scene
                 Button(new(186, 294, 154, 40), "跟随系统壁纸", Command.Follow);
                 Button(new(22, 344, 318, 38), "Windows 背景设置   ↗", Command.Personalize);
                 break;
+            case Pane.Controls: DrawControls(g); break;
             case Pane.Apps:
+                if (live) { DrawLauncher(g); break; }
                 for (int i = 1; i <= 8; i++)
                 {
                     int col = (i - 1) % 4, row = (i - 1) / 4;
@@ -259,10 +292,10 @@ internal sealed partial class Scene
                 break;
             case Pane.About:
                 Text(g, "Windows 11 桌面预览   /   " + Application.ProductVersion.Split('+')[0], 24, 78, 14, Muted);
-                Text(g, "这扇窗口内的改动只在本次预览中生效。", 24, 114, 14, Ink);
-                Text(g, "F2      打开桌面设置", 24, 156, 14, Ink);
-                Text(g, "Ctrl + O      选择壁纸", 24, 189, 14, Ink);
-                Text(g, "Esc     收起面板或退出", 24, 222, 14, Ink);
+                Text(g, "壁纸仅供预览。应用和音量操作会实际生效。", 24, 111, 13.5f, Ink);
+                Text(g, "F2    桌面设置          F3    快捷设置", 24, 153, 14, Ink);
+                Text(g, "F5    刷新应用          Ctrl + O    选择壁纸", 24, 186, 14, Ink);
+                Text(g, "Esc   收起面板或退出", 24, 219, 14, Ink);
                 Button(new(22, 251, 318, 38), "打开桌面设置", Command.Settings, true);
                 break;
         }
@@ -278,7 +311,7 @@ internal sealed partial class Scene
             // Keep the text and the cached shadow at native resolution throughout.
             using var opacity = new ImageAttributes();
             opacity.SetColorMatrix(new ColorMatrix { Matrix33 = t });
-            origin.Y += (int)MathF.Round(Lift * Scale * (1 - t));
+            origin.Y += (int)MathF.Round(SlideDistance * Scale * (1 - t));
             var bitmap = panel!;
             g.DrawImage(bitmap, new Rectangle(origin, bitmap.Size), 0, 0, bitmap.Width, bitmap.Height,
                 GraphicsUnit.Pixel, opacity);
