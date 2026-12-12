@@ -95,6 +95,9 @@ internal sealed partial class PreviewWindow : Form
         }
         scene.RefreshDate();
         scene.SetBackground(bmp, probe == null ? DeviceDpi / 96f : 1.25f, wallpaper.FollowsSystem, wallpaper.Fallback);
+        if (IsDesktop)
+            foreach (var other in Application.OpenForms.OfType<PreviewWindow>())
+                if (other != this && other.IsDesktop && !other.stopping && scene.ShareWallpaper(other.scene)) break;
         ArmMinute();
         Invalidate();
     }

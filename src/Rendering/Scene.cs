@@ -8,7 +8,14 @@ internal sealed partial class Scene : IDisposable
 {
     internal readonly Interaction State = new();
     internal float Scale { get; private set; }
-    internal Bitmap Wall { get; private set; } = null!;
+    private sealed class Backdrop(Bitmap pixels)
+    {
+        internal readonly Bitmap Pixels = pixels;
+        internal int Users = 1;
+        internal void Release() { if (--Users == 0) Pixels.Dispose(); }
+    }
+    private Backdrop? background;
+    internal Bitmap Wall => background?.Pixels!;
     internal bool FollowsSystem { get; private set; } = true;
     internal bool Fallback { get; private set; }
     private readonly Bitmap[] icons = Enumerable.Range(0, 9).Select(i => Artwork.Make(i, 160)).ToArray();
@@ -38,8 +45,8 @@ internal sealed partial class Scene : IDisposable
 
     internal void SetBackground(Bitmap bitmap, float dpi, bool system, bool fallback = false)
     {
-        Wall?.Dispose();
-        Wall = bitmap;
+        background?.Release();
+        background = new Backdrop(bitmap);
         FollowsSystem = system;
         Fallback = fallback;
         Scale = MathF.Min(dpi, Math.Min(bitmap.Width / 808f, bitmap.Height / 608f));
@@ -50,6 +57,34 @@ internal sealed partial class Scene : IDisposable
         darkRight = Sample(Wall.Width - (int)(365 * Scale), Wall.Width);
         if (HasPanel) PreparePanel(State.Panel, State.Selected);
         else PreparePanel(settingsPage, State.SettingsIndex);
+    }
+
+    // All display hosts run on the same STA. Only the immutable wallpaper can
+    // be shared. Compare decoded rows once, so file edits, crops and different
+    // resolutions never reuse stale content.
+    internal unsafe bool ShareWallpaper(Scene other)
+    {
+        if (background == null || other.background == null || Wall.Size != other.Wall.Size) return false;
+        if (background == other.background) return true;
+        var rect = new Rectangle(Point.Empty, Wall.Size);
+        int length = checked(rect.Width * 4);
+        var a = Wall.LockBits(rect, ImageLockMode.ReadOnly, Glass.Argb);
+        try
+        {
+            var b = other.Wall.LockBits(rect, ImageLockMode.ReadOnly, Glass.Argb);
+            try
+            {
+                for (int y = 0; y < rect.Height; y++)
+                    if (!new ReadOnlySpan<byte>((byte*)a.Scan0 + y * a.Stride, length).SequenceEqual(
+                        new ReadOnlySpan<byte>((byte*)b.Scan0 + y * b.Stride, length))) return false;
+            }
+            finally { other.Wall.UnlockBits(b); }
+        }
+        finally { Wall.UnlockBits(a); }
+        background.Release();
+        background = other.background;
+        background.Users++;
+        return true;
     }
 
     // Each text group picks its own polarity. The scrim is continuous between them.
@@ -220,7 +255,8 @@ internal sealed partial class Scene : IDisposable
 
     public void Dispose()
     {
-        Wall?.Dispose();
+        background?.Release();
+        background = null;
         foreach (var icon in icons) icon.Dispose();
         foreach (var icon in appIcons.Values) icon.Dispose();
         appIcons.Clear();

@@ -34,6 +34,15 @@ internal static class DesktopChecks
         using var scene = new Scene();
         scene.ApplyOptions(data);
         scene.SetBackground(new Bitmap(1200, 800, Glass.Argb), 1.25f, true);
+        using (var sibling = new Scene())
+        {
+            sibling.SetBackground((Bitmap)scene.Wall.Clone(), 1.25f, true);
+            Check(scene.ShareWallpaper(sibling) && scene.Wall == sibling.Wall, "duplicate backdrop");
+            var different = (Bitmap)scene.Wall.Clone();
+            different.SetPixel(0, 12, Color.Red);
+            sibling.SetBackground(different, 1.25f, true);
+            Check(!scene.ShareWallpaper(sibling) && scene.Wall.GetPixel(0, 12).R == 0, "changed wallpaper");
+        }
         using var image = scene.Snapshot();
         Check(image.GetPixel(600, 340).A == 0, "desktop must be click-through");
         Check(image.GetPixel(470, 15).A > 0, "missing top bar");
