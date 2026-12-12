@@ -133,6 +133,11 @@ internal sealed partial class Scene
         Setup(g);
         Glass.Shadow(g, new Rectangle(pad, pad, panelArea.Width, panelArea.Height), 30 * Scale, Scale);
         using var material = Glass.Bake(Wall, panelArea, 30 * Scale, Scale, State.Material, true);
+        if (builtPane == Pane.Controls && State.Material == Finish.Clear)
+        {
+            using var source = (Bitmap)material.Clone();
+            for (int i = 0; i < 4; i++) Glass.RefractInset(source, material, Physical(RowBounds(i)), RowRadius * Scale, Scale);
+        }
         g.DrawImageUnscaled(material, pad, pad);
         return frame;
     }
@@ -181,11 +186,11 @@ internal sealed partial class Scene
 
         void Segment(float yy, string[] options, int current, Command first)
         {
-            Glass.Fill(g, new(22, yy, 318, 40), 13, Color.FromArgb(25, 12, 27, 63));
+            Glass.Fill(g, new(22, yy, 318, 40), 14, Color.FromArgb(21, 12, 27, 63));
             for (int i = 0; i < 3; i++)
             {
                 var r = new RectangleF(25 + i * 104, yy + 3, 104, 34);
-                if (i == current) Glass.Fill(g, r, 10, Color.FromArgb(248, 255, 255, 255));
+                if (i == current) Glass.Lens(g, r, 11, 213, true);
                 Text(g, options[i], r.X + 52, r.Y + 16.5f, 14, i == current ? Blue : Ink, i == current, StringAlignment.Center);
                 buttons.Add((r, first + i));
             }
@@ -194,12 +199,13 @@ internal sealed partial class Scene
         {
             Text(g, name, 24, yy, 15, Ink);
             Glass.Fill(g, new(w - 66, yy - 12, 43, 24), 12, on ? Blue : Color.FromArgb(125, 64, 78, 100));
-            Glass.Fill(g, new(w - 63 + (on ? 19 : 0), yy - 9, 18, 18), 9, Color.White);
+            Glass.Lens(g, new(w - 63 + (on ? 19 : 0), yy - 9, 18, 18), 9, 245, true);
             buttons.Add((new(18, yy - 20, w - 36, 40), action));
         }
         void Button(RectangleF r, string title, Command a, bool primary = false)
         {
-            Glass.Fill(g, r, 13, primary ? Blue : Color.FromArgb(146, 255, 255, 255));
+            if (primary) Glass.Fill(g, r, 14, Blue);
+            else Glass.Lens(g, r, 14, 145, true);
             Text(g, title, r.X + r.Width / 2, r.Y + r.Height / 2 - .5f, 14, primary ? Color.White : Ink, true, StringAlignment.Center);
             buttons.Add((r, a));
         }
@@ -231,7 +237,7 @@ internal sealed partial class Scene
             };
             Text(g, title, 23, 35, 20, Ink, true);
         }
-        Glass.Fill(g, new(w - 51, 20, 29, 29), 15, Color.FromArgb(125, 255, 255, 255));
+        Glass.Lens(g, new(w - 51, 20, 29, 29), 15, 112);
         using var cross = new Pen(Muted, 1.7f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
         g.DrawLine(cross, w - 41, 30, w - 32, 39);
         g.DrawLine(cross, w - 41, 39, w - 32, 30);
@@ -240,7 +246,7 @@ internal sealed partial class Scene
         {
             case Pane.Appearance:
                 Text(g, "玻璃材质", 24, 124, 14, Muted, true);
-                Segment(139, ["通透", "磨砂", "纯色"], (int)State.Material, Command.Clear);
+                Segment(139, ["液态", "磨砂", "纯色"], (int)State.Material, Command.Clear);
                 Text(g, "图标间距与大小", 24, 198, 14, Muted, true);
                 Segment(213, ["紧凑", "标准", "舒展"], State.SizeMode, Command.Small);
                 Toggle(281, "悬停放大", State.Zoom, Command.Zoom);
@@ -316,7 +322,11 @@ internal sealed partial class Scene
             g.DrawImage(bitmap, new Rectangle(origin, bitmap.Size), 0, 0, bitmap.Width, bitmap.Height,
                 GraphicsUnit.Pixel, opacity);
         }
-        else g.DrawImageUnscaled(panel!, origin);
+        else
+        {
+            g.DrawImageUnscaled(panel!, origin);
+            PanelReflections(g);
+        }
         if (keyboard >= 0 && t == 1)
         {
             var area = Physical(buttons[keyboard].rect);

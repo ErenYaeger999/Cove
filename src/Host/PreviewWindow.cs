@@ -12,11 +12,13 @@ internal sealed partial class PreviewWindow : Form
     private int nav = -1;
     private string? pressedApp;
     private readonly FrameDriver driver;
+    private readonly bool showControlsOnStart;
     private bool Ready => scene.Wall != null;
     private bool Suspended => !Visible || WindowState == FormWindowState.Minimized || resize.Enabled;
 
-    public PreviewWindow()
+    public PreviewWindow(bool showControlsOnStart = false)
     {
+        this.showControlsOnStart = showControlsOnStart;
         Text = "Cove   ·   桌面预览";
         StartPosition = FormStartPosition.CenterScreen;
         var work = Screen.PrimaryScreen!.WorkingArea;
@@ -55,6 +57,7 @@ internal sealed partial class PreviewWindow : Form
         if (probe is null or "live") { ConnectShell(); ArmMinute(); }
         driver.Start();
         BeginProbe();
+        if (Ready && showControlsOnStart) Run(Command.Network);
     }
 
     private void Reload(bool manual = false, string? selection = null)
@@ -130,6 +133,8 @@ internal sealed partial class PreviewWindow : Form
     {
         base.OnMouseMove(e);
         if (!Ready || Suspended) return;
+        var shine = scene.MoveLight(e.Location);
+        if (!shine.IsEmpty) Invalidate(shine);
         if (draggingVolume)
         {
             if (scene.VolumeAt(e.Location, true) is int level) SetSound(0, level);
@@ -174,6 +179,8 @@ internal sealed partial class PreviewWindow : Form
     {
         base.OnMouseLeave(e);
         if (!Ready) return;
+        var shine = scene.MoveLight(null);
+        if (!shine.IsEmpty) Invalidate(shine);
         HighlightHeader(Command.None);
         scene.State.Leave();
         Invalidate(scene.DockDirty);

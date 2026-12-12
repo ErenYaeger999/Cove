@@ -15,8 +15,12 @@ internal static class Program
                 case []:
                     Application.Run(new PreviewWindow());
                     break;
+                case ["--controls"]:
+                    Application.Run(new PreviewWindow(showControlsOnStart: true));
+                    break;
                 case ["--test"]:
                     WallpaperChecks.Run();
+                    GlassChecks.Run();
                     PreviewChecks.Run();
                     Console.WriteLine("Cove checks passed.");
                     break;

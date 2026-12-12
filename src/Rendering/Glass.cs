@@ -5,7 +5,7 @@ namespace Cove;
 
 // Rebuild only on background, geometry or material changes. The preview never
 // captures other windows. The optical model works on a local, bounded crop.
-internal static class Glass
+internal static partial class Glass
 {
     // In the first quadrant, F(x)+F(y)=1. The fourth-order term keeps three
     // derivatives continuous at the tangent. Use the gradient for the edges.
@@ -41,8 +41,8 @@ internal static class Glass
         int width = bounds.Width, height = bounds.Height;
         var crop = Rectangle.Inflate(bounds, (int)(26 * scale), (int)(26 * scale));
         crop.Intersect(new Rectangle(Point.Empty, wall.Size));
-        bool frosted = material == Finish.Frost;
-        using var blur = Defocus(wall, crop, Math.Max(1, (panel ? 30 : frosted ? 20 : 9) * scale));
+        if (material == Finish.Clear) return Liquid(wall, bounds, crop, radius, scale, panel);
+        using var blur = Defocus(wall, crop, Math.Max(1, (panel ? 30 : 20) * scale));
         using var sharp = Defocus(wall, crop, Math.Max(1, (panel ? 13 : 2.8f) * scale));
         var result = new Bitmap(width, height, Argb);
         var bd = blur.LockBits(new(Point.Empty, crop.Size), ImageLockMode.ReadOnly, Argb);
@@ -68,8 +68,8 @@ internal static class Glass
                     float coverage = Math.Min(1, dist + .5f);
                     float nx = gx * inv, ny = gy * inv;
                     float d = Math.Max(0, dist / scale);
-                    float rim = Math.Clamp(1 - d / (frosted ? 5 : 10), 0, 1);
-                    float bend = (frosted ? 2 : 12) * scale * rim * rim;
+                    float rim = Math.Clamp(1 - d / 5, 0, 1);
+                    float bend = 2 * scale * rim * rim;
                     int xx = Math.Clamp((int)(bounds.X - crop.X + x + .5f - nx * bend), 0, crop.Width - 1);
                     int yy = Math.Clamp((int)(bounds.Y - crop.Y + y + .5f - ny * bend), 0, crop.Height - 1);
                     var b = (byte*)bd.Scan0 + yy * bd.Stride + xx * 4;
@@ -77,8 +77,8 @@ internal static class Glass
                     float light = Math.Abs(ny * .83f + nx * .55f);
                     float line = Math.Clamp(1.35f - d, 0, 1);
                     float spec = (.12f + .49f * light) * line + .085f * light * rim;
-                    float clarity = panel ? .08f : frosted ? .03f : .23f + rim * .53f;
-                    float tint = panel ? (frosted ? .81f : .69f) : (frosted ? .44f : .21f);
+                    float clarity = panel ? .08f : .03f;
+                    float tint = panel ? .81f : .44f;
                     float diffuse = panel ? .08f : Math.Clamp(.55f - y / (float)height, 0, 1) * .18f;
                     for (int c = 0; c < 3; c++)
                     {
@@ -106,7 +106,13 @@ internal static class Glass
     {
         radius = Math.Min(radius, Math.Min(rect.Width, rect.Height) / 2);
         var path = new GraphicsPath();
-        path.AddRoundedRectangle(rect, new SizeF(radius, radius));
+        float d = 2 * radius;
+        if (d <= 0) { path.AddRectangle(rect); return path; }
+        path.AddArc(rect.Left, rect.Top, d, d, 180, 90);
+        path.AddArc(rect.Right - d, rect.Top, d, d, 270, 90);
+        path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+        path.AddArc(rect.Left, rect.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
         return path;
     }
 
@@ -115,6 +121,32 @@ internal static class Glass
         using var path = Round(rect, radius);
         using var brush = new SolidBrush(color);
         g.FillPath(brush, path);
+    }
+
+    // A second, shallow surface. Light comes from above and left, with a thin
+    // reflection opposite the key and a contact shadow just below the control.
+    internal static void Lens(Graphics g, RectangleF rect, float radius, int opacity, bool raised = false)
+    {
+        using var outline = Round(rect, radius);
+        if (raised)
+        {
+            var lower = rect;
+            lower.Offset(0, 1.45f);
+            Fill(g, lower, radius, Color.FromArgb(18, 15, 32, 59));
+        }
+        using var body = new LinearGradientBrush(rect,
+            Color.FromArgb(Math.Min(255, opacity + 34), 255, 255, 255),
+            Color.FromArgb(Math.Max(0, opacity - 17), 241, 247, 255), 78f);
+        g.FillPath(body, outline);
+        using var rim = new LinearGradientBrush(RectangleF.Inflate(rect, 2, 2), Color.White, Color.Transparent, 78f);
+        rim.InterpolationColors = new ColorBlend
+        {
+            Positions = [0, .21f, .74f, 1],
+            Colors = [Color.FromArgb(216,Color.White),Color.FromArgb(108,Color.White),
+                Color.FromArgb(30,Color.White),Color.FromArgb(125,Color.White)]
+        };
+        using var edge = new Pen(rim, .84f);
+        g.DrawPath(edge, outline);
     }
 
     internal static void Shadow(Graphics g, RectangleF rect, float radius, float scale)

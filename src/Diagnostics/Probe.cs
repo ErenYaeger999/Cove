@@ -114,5 +114,6 @@ internal sealed partial class PreviewWindow
         previousTick = now;
         float x = state.Width / 2 + 270 * state.Density * (float)Math.Sin(elapsed.Elapsed.TotalSeconds * Math.PI);
         state.PointTo(state.IndexAt(x, state.DockY), x);
+        scene.MoveLight(new Point((int)(x * scene.Scale), (int)(state.DockY * scene.Scale)));
     }
 }

@@ -29,8 +29,8 @@ internal sealed partial class Scene : IDisposable
         return true;
     }
     private bool darkLeft, darkRight;
-    private static readonly Color Ink = Color.FromArgb(22, 31, 51), Muted = Color.FromArgb(59, 72, 95);
-    private static readonly Color Blue = Color.FromArgb(31, 105, 235);
+    private static readonly Color Ink = Color.FromArgb(16, 25, 45), Muted = Color.FromArgb(36, 49, 73);
+    private static readonly Color Blue = Color.FromArgb(18, 91, 220);
     internal long Frames { get; private set; }
     internal bool HasPanel => State.Panel != Pane.None;
     internal Rectangle DockDirty => Rectangle.FromLTRB((int)((State.Dock.Left - 150) * Scale),
@@ -178,6 +178,7 @@ internal sealed partial class Scene : IDisposable
             var d = Physical(State.Dock);
             int pad = (plate!.Width - d.Width) / 2;
             g.DrawImageUnscaled(plate, d.X - pad, d.Y - pad);
+            Reflect(g, d, d.Height * .46f);
             g.ScaleTransform(Scale, Scale);
             DrawDock(g);
         }

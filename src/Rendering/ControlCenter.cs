@@ -131,14 +131,19 @@ internal sealed partial class Scene
         _ => ""
     };
 
+    private static RectangleF RowBounds(int i) => new(20, 63 + 62 * i, 322, 54);
+    private const float RowRadius = 18;
+
     private void DrawControls(Graphics g)
     {
-        void Row(float y, Command cmd, string label, string detail)
+        void Row(int index, Command cmd, string label, string detail)
         {
-            var area = new RectangleF(20, y, 322, 54);
+            var area = RowBounds(index);
+            float y = area.Y;
             bool active = selectedStatus == cmd;
-            Glass.Fill(g, area, 15, Color.FromArgb(active ? 186 : 105, 255, 255, 255));
-            Glass.Fill(g, new(31, y + 10, 34, 34), 17, active ? Blue : Color.FromArgb(29, Blue));
+            if (State.Material == Finish.Clear) Glass.Lens(g, area, RowRadius, active ? 98 : 57, true);
+            else Glass.Fill(g, area, RowRadius, Color.FromArgb(active ? 186 : 105, 255, 255, 255));
+            Glass.Fill(g, new(31, y + 10, 34, 34), 17, active ? Blue : Color.FromArgb(194, 219, 232, 255));
             DrawStatusIcon(g, cmd, 48, y + 27, active ? Color.White : Blue);
             Text(g, label, 78, y + 26, 14.5f, Ink, true);
             Text(g, detail, 301, y + 26, 13.5f, Muted, false, StringAlignment.Far);
@@ -146,15 +151,15 @@ internal sealed partial class Scene
             g.DrawLines(chevron, [new PointF(315, y + 22), new(320, y + 27), new(315, y + 32)]);
             buttons.Add((area, Command.SystemInput + (cmd - Command.Input)));
         }
-        Row(63, Command.Network, "网络", Status.Connected ? (Status.Wireless ? "Wi-Fi 已连接" : "有线连接") : "未连接");
-        Row(125, Command.Power, "电源", Status.BatteryPercent is int n ? (Status.Charging ? "充电中  " : "剩余  ") + n + "%" : "电源与睡眠");
-        Row(187, Command.Input, "输入语言", Status.Input);
-        Row(249, Command.Volume, "声音", Status.VolumePercent is int v ? (Status.Muted ? "已静音  " : "") + v + "%" : "打开设置");
+        Row(0, Command.Network, "网络", Status.Connected ? (Status.Wireless ? "Wi-Fi 已连接" : "有线连接") : "未连接");
+        Row(1, Command.Power, "电源", Status.BatteryPercent is int n ? (Status.Charging ? "充电中  " : "剩余  ") + n + "%" : "电源与睡眠");
+        Row(2, Command.Input, "输入语言", Status.Input);
+        Row(3, Command.Volume, "声音", Status.VolumePercent is int v ? (Status.Muted ? "已静音  " : "") + v + "%" : "打开设置");
         if (Status.VolumePercent is not int level) return;
         void Control(float x, float w, string label, Command action)
         {
             var area = new RectangleF(x, 314, w, 40);
-            Glass.Fill(g, area, 13, Color.FromArgb(171, Color.White));
+            Glass.Lens(g, area, 16, 136, true);
             Text(g, label, x + w / 2, 333, w > 45 ? 13 : 20, Blue, true, StringAlignment.Center);
             buttons.Add((area, action));
         }
