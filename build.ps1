@@ -1,5 +1,6 @@
-param([switch]$Publish, [switch]$Test, [switch]$Render, [switch]$Package)
+param([switch]$Publish, [switch]$Test, [switch]$Render, [switch]$Package, [switch]$Installer)
 $ErrorActionPreference = 'Stop'
+if ($Installer) { $Package = $true }
 $localSdk = Join-Path $PSScriptRoot '.local/sdk.txt'
 $sdk = if ($env:COVE_DOTNET) { $env:COVE_DOTNET }
        elseif (Test-Path -LiteralPath $localSdk) { (Get-Content -LiteralPath $localSdk -Raw).Trim() }
@@ -25,6 +26,6 @@ try {
         if ($LASTEXITCODE) { throw 'Cove snapshot failed.' }
     }
     if ($Package) {
-        & "$PSScriptRoot/tools/Package.ps1" -Sdk $sdk
+        & "$PSScriptRoot/tools/Package.ps1" -Sdk $sdk -Installer:$Installer
     }
 } finally { Pop-Location }

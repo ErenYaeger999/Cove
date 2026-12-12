@@ -1,12 +1,24 @@
 # Cove
 
-Windows 11 上的轻量桌面程序坞、状态栏和快捷控制中心。默认使用现有壁纸和液态玻璃，支持多屏与窗口预览。
+给 Windows 11 加上玻璃 Dock、常显顶栏和快捷控制中心。沿用你的壁纸和任务栏固定项，支持多屏、窗口预览与媒体控制。
 
-**当前版本为 0.3.0-preview.6。** 默认在每块屏幕上常显 Dock 和顶栏，Windows 会为它们留出空间。透明区域可直接操作原来的桌面与应用。默认保留系统任务栏，登录启动默认关闭。退出时右键 Dock 上的设置图标，选择「退出 Cove」。
+**[下载安装版 EXE](https://github.com/ErenYaeger999/Cove/releases/download/v0.4.0-preview.1/Cove-Setup-0.4.0-preview.1-win-x64.exe)**　·　[免安装 ZIP](https://github.com/ErenYaeger999/Cove/releases/download/v0.4.0-preview.1/Cove-0.4.0-preview.1-win-x64.zip)　·　[版本说明](https://github.com/ErenYaeger999/Cove/releases/tag/v0.4.0-preview.1)　·　[SHA-256](https://github.com/ErenYaeger999/Cove/releases/download/v0.4.0-preview.1/SHA256SUMS.txt)
 
-## 快速体验
+适用于 Windows 11 x64。当前预览版 `0.4.0-preview.1` 已包含 .NET 运行环境，安装到当前用户，无需管理员权限。程序尚未签名，Windows 可能提示未知发布者。请确认下载来源和文件校验值。
 
-解压便携包后双击 `Cove.exe`，保留同目录运行时文件。源码目录双击 `Cove.cmd` 启动已发布版本。再次启动会请求打开现有实例的设置。首次运行也可用 `Cove.exe --preview` 在窗口里试用，`--desktop` 进入独立桌面，`--controls` 展开快捷设置。
+![Cove 的玻璃 Dock、顶栏和快捷设置示意图](docs/assets/cove-desktop.png)
+
+## 第一次使用
+
+1. 双击下载的 **Cove-Setup**，点「安装」。完成后 Cove 自动打开。以后可在开始菜单搜索 Cove。
+2. 选「先在窗口试用」预览交互，或选「启用桌面」直接使用。首次使用默认保留壁纸和 Windows 任务栏，登录启动关闭。下次会记住选择。
+3. 点 Dock **右起第二个设置图标**调整外观或切换模式。想只保留一个 Dock，右键该图标选「隐藏 Windows 任务栏」。同一菜单也能恢复任务栏或退出 Cove。
+
+**免安装版** 需要先完整解压 ZIP，再双击文件夹里的 `Cove.exe`。请保留同目录文件。安装版和免安装版共用设置，同一登录会话只运行一个实例。再次启动会打开现有实例的设置。
+
+**更新和卸载**　安装版可直接运行新版安装程序。若在用便携版，先退出再切换。卸载时进入 Windows「设置 → 应用 → 安装的应用」，找到 Cove 并选择「卸载」。卸载会清理本安装目录对应的登录启动项，保留个人配置。便携版请先关闭登录启动、退出程序，再删除解压目录。
+
+## 常用操作
 
 | 操作 | 交互 |
 | --- | --- |
@@ -32,9 +44,21 @@ Windows 11 上的轻量桌面程序坞、状态栏和快捷控制中心。默认
 
 **最近与常用** 仅在 Windows 提供可用记录时显示，最多列出 4 个本地文档或媒体文件，Cove 不保存历史。应用自定义任务和用户在跳转列表里固定的文档不会同步。「显示更多选项」打开对应快捷方式、程序或已注册应用的系统菜单，具体操作由 Windows 提供。
 
+**多个账号或配置**　同一程序的不同窗口可能共享图标。无法可靠判断归属时，请逐个切换或关闭窗口。无法保留配置参数的入口会限制拖放文件、打开最近文件或启动新实例。
+
 **只显示 Cove 的 Dock** 时，右键 Dock 的设置图标，选「隐藏 Windows 任务栏」。这个偏好会保存。Windows 任务栏和系统托盘会一起收起。可在同一菜单选「恢复 Windows 任务栏」，也可从程序目录运行 `Cove.exe --restore-taskbar`。切换到窗口预览或退出时会尝试恢复之前的系统状态。只有开启隐藏时才需要额外的守护进程。若两个进程同时终止，可用上述恢复命令处理。
 
 **托盘兼容性**　Cove 会在任务栏隐藏稳定后请求应用重新登记图标。可以用 `Cove.exe --tray` 打开面板，右键顶栏箭头可刷新或取消全部固定。部分先启动、以管理员权限运行或未重新登记的应用可能缺失或不响应，可右键顶栏箭头选择「刷新托盘图标」。各屏幕共用 `tray.json` 中的固定项和顺序，图标和状态文字仅在内存中使用。
+
+### 如果系统任务栏没有恢复
+
+安装版按 **Win + R**，粘贴以下命令并回车。便携版请从解压目录执行 `Cove.exe --restore-taskbar`。
+
+```text
+"%LOCALAPPDATA%\Programs\Cove\Cove.exe" --restore-taskbar
+```
+
+等 Windows 资源管理器正常运行后再重试。如仍未恢复，请保留 `%LOCALAPPDATA%\Cove\taskbar-*.json` 恢复记录。命令行退出码详见[维护与恢复](docs/versioning.md#维护与恢复)。
 
 ## 在本机测到了什么
 
@@ -59,7 +83,10 @@ pwsh -NoProfile -File .\build.ps1 -Render
 pwsh -NoProfile -File .\tools\Benchmark.ps1
 pwsh -NoProfile -STA -File .\tools\Measure-Glass.ps1 -AssemblyPath .\.local\app\Cove.dll
 pwsh -NoProfile -File .\build.ps1 -Package
+pwsh -NoProfile -File .\build.ps1 -Installer
 ```
+
+生成安装包还需要 [Inno Setup 7](https://jrsoftware.org/isinfo.php) 和其简体中文语言文件。可用环境变量 `COVE_ISCC` 指向 `ISCC.exe`。`-Installer` 会同时生成安装程序、便携包和校验清单。只构建便携包时用 `-Package`。
 
 发布输出在 `.local/app/`，便携包与 SHA-256 在 `.local/releases/`。只有显式指定 `-Render` 才会保存九张包含当前壁纸、应用图标和本机状态的本地截图，放在 `.local/preview/`。请在分享截图前检查个人内容。整个 `.local/`、构建中间文件和本机 SDK 路径均不提交到 Git。
 

@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([Parameter(Mandatory)][string]$Sdk)
+param([Parameter(Mandatory)][string]$Sdk, [switch]$Installer)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $props = [xml](Get-Content "$root/Directory.Build.props" -Raw)
@@ -8,6 +8,16 @@ $name = "Cove-$version-win-x64"
 $folder = Join-Path $root ('.local/releases/' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 $app = Join-Path $folder $name
 $zip = Join-Path $folder "$name.zip"
+if ($Installer) {
+    $compiler = @(
+        $env:COVE_ISCC
+        (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+        "$root/.local/setup-tools/Inno7/ISCC.exe"
+        "$env:LOCALAPPDATA/Programs/Inno Setup 7/ISCC.exe"
+        "$env:ProgramFiles/Inno Setup 7/ISCC.exe"
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+    if (!$compiler) { throw 'Set COVE_ISCC to the path of Inno Setup 7 ISCC.exe with ChineseSimplified.isl.' }
+}
 $null = New-Item -Type Directory -Path $app
 & $Sdk publish "$root/src/Cove.csproj" -c Release --self-contained true -o $app -p:RestoreLockedMode=true -p:DebugType=None
 if ($LASTEXITCODE -ne 0) { throw 'Self-contained publish failed.' }
@@ -19,6 +29,8 @@ if ($product.Split('+')[0] -ne $version) { throw 'Unexpected version in the publ
 Copy-Item -LiteralPath "$root/README.md","$root/CHANGELOG.md" -Destination $app
 $null = New-Item -Type Directory -Path "$app/docs"
 Get-ChildItem -LiteralPath "$root/docs" -Filter '*.md' -File | Copy-Item -Destination "$app/docs"
+$null = New-Item -Type Directory -Path "$app/docs/assets"
+Copy-Item -LiteralPath "$root/docs/assets/cove-desktop.png" -Destination "$app/docs/assets"
 $nuget = (Get-Content "$root/src/obj/project.assets.json" -Raw | ConvertFrom-Json -AsHashtable).packageFolders.Keys
 $frameworks = (Get-Content "$app/Cove.runtimeconfig.json" -Raw | ConvertFrom-Json).runtimeOptions.includedFrameworks
 foreach ($fx in $frameworks) {
@@ -42,3 +54,13 @@ $check = Start-Process -FilePath $exe -WorkingDirectory $extracted -WindowStyle 
 if ($check.ExitCode -ne 0) { throw 'Packaged self-test failed.' }
 Write-Host "Verified $zip"
 Write-Host "Build $product, SHA256 $sum"
+$hashes = @("$sum  $name.zip")
+if ($Installer) {
+    $setupName = "Cove-Setup-$version-win-x64"
+    & $compiler /Qp "/DCoveSource=$app" "/DCoveVersion=$version" "/O$folder" "/F$setupName" "$root/tools/Cove.iss"
+    if ($LASTEXITCODE) { throw 'Installer compilation failed.' }
+    $setup = Get-Item -LiteralPath "$folder/$setupName.exe"
+    $hashes += (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash + "  $($setup.Name)"
+    Write-Host "Created $setup"
+}
+Set-Content -LiteralPath "$folder/SHA256SUMS.txt" -Value $hashes -Encoding ascii
