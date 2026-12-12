@@ -131,16 +131,20 @@ internal sealed partial class PreviewWindow
         var menu = new ContextMenuStrip();
         if (s.Outputs.Length == 0) menu.Items.Add(s.Audio.Reading ? "正在读取输出设备…" : "未检测到输出设备").Enabled = false;
         foreach (var output in s.Outputs)
-            menu.Items.Add(new ToolStripMenuItem(MenuText(output.Name), null, async (_, _) =>
+        {
+            string role = output.Console == output.Multimedia ? "" : output.Console ? "  ·  系统" : "  ·  媒体";
+            menu.Items.Add(new ToolStripMenuItem(MenuText(output.Name) + role, null, async (_, _) =>
             {
                 if (!Current(s)) return;
-                bool changed = await Task.Run(() => QuickDevices.SelectOutput(output));
+                var result = await Task.Run(() => QuickDevices.SelectOutput(output));
                 if (!Current(s)) return;
-                if (!changed) Notice("无法切换默认输出，请使用声音设置。");
+                if (result == OutputChange.Partial) Notice("系统和媒体输出尚未统一，请再次选择设备重试。");
+                else if (result == OutputChange.Failed) Notice("无法切换默认输出，请使用声音设置。");
                 RefreshOutputs(s);
                 RefreshStatus();
             })
             { Checked = output.Selected });
+        }
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("声音设置…", null, (_, _) => OpenQuickSettings("sound"));
         ShowMenu(menu, scene.QuickAnchor(Quick.Devices));

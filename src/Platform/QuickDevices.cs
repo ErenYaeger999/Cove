@@ -3,11 +3,15 @@ using System.Runtime.InteropServices;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Enumeration;
 using Windows.Devices.Radios;
-using Windows.Media.Devices;
 
 namespace Cove;
 
-internal sealed record OutputDevice(string Name, string Id, bool Selected);
+internal sealed record OutputDevice(string Name, string Id, bool Console, bool Multimedia)
+{
+    internal bool Selected => Console && Multimedia;
+}
+
+internal enum OutputChange { Failed, Partial, Complete }
 
 // UI-thread state. An endpoint notification during enumeration invalidates the
 // in-flight result. Any number of notifications requires only one more read.
@@ -46,32 +50,52 @@ internal static class QuickDevices
         try
         {
             var devices = await DeviceInformation.FindAllAsync(DeviceClass.AudioRender);
-            var selected = MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default);
-            return devices.Where(d => d.IsEnabled && EndpointId(d.Id) != null)
-                .Select(d => new OutputDevice(d.Name, EndpointId(d.Id)!,
-                    d.Id.Equals(selected, StringComparison.OrdinalIgnoreCase))).ToArray();
+            var defaults = SystemStatus.DefaultOutputs();
+            return devices.Where(d => d.IsEnabled).Select(d => (d.Name, Id: EndpointId(d.Id)))
+                .Where(d => d.Id != null).Select(d => Output(d.Name, d.Id!, defaults)).ToArray();
         }
         catch (Exception) { return []; } // No device, service unavailable or policy restriction.
     }
 
-    internal static bool AlreadyDefault(OutputDevice device, string? current) =>
-        string.Equals(EndpointId(current), device.Id, StringComparison.OrdinalIgnoreCase);
+    private static OutputDevice Output(string name, string id, (string? Console, string? Multimedia) defaults) =>
+        new(name, id, id.Equals(defaults.Console, StringComparison.OrdinalIgnoreCase),
+            id.Equals(defaults.Multimedia, StringComparison.OrdinalIgnoreCase));
+
+    // Never trust the menu snapshot. The two writes are not atomic, so a
+    // retry must re-read both roles and repair only the one that is missing.
+    internal static OutputChange ApplyOutput(OutputDevice device,
+        Func<(string? Console, string? Multimedia)> read, Func<int, bool> write)
+    {
+        var before = Output(device.Name, device.Id, read());
+        if (before.Selected) return OutputChange.Complete;
+        try
+        {
+            if ((before.Console || write(0)) && !before.Multimedia) write(1);
+        }
+        catch (COMException) { } // A failed second call can leave the first role changed.
+        var after = Output(device.Name, device.Id, read());
+        return after.Selected ? OutputChange.Complete :
+            after.Console || after.Multimedia ? OutputChange.Partial : OutputChange.Failed;
+    }
 
     // IPolicyConfig is not a supported public contract. The UI also offers Windows
     // sound settings and never writes the communications role.
-    internal static bool SelectOutput(OutputDevice device)
+    private static readonly object OutputLock = new();
+    internal static OutputChange SelectOutput(OutputDevice device)
     {
-        IPolicyConfig? config = null;
-        try
+        lock (OutputLock)
         {
-            if (AlreadyDefault(device, MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default))) return true;
-            config = (IPolicyConfig)new PolicyConfigClient();
-            return config.SetDefaultEndpoint(device.Id, 0) >= 0 &&
-                   config.SetDefaultEndpoint(device.Id, 1) >= 0;
+            IPolicyConfig? config = null;
+            bool Write(int role)
+            {
+                config ??= (IPolicyConfig)new PolicyConfigClient();
+                return config.SetDefaultEndpoint(device.Id, role) >= 0;
+            }
+            try { return ApplyOutput(device, SystemStatus.DefaultOutputs, Write); }
+            catch (Exception e) when (e is COMException or InvalidCastException or UnauthorizedAccessException or InvalidOperationException)
+            { return OutputChange.Failed; }
+            finally { if (config != null) Marshal.ReleaseComObject(config); }
         }
-        catch (Exception e) when (e is COMException or InvalidCastException or UnauthorizedAccessException or InvalidOperationException)
-        { return false; }
-        finally { if (config != null) Marshal.ReleaseComObject(config); }
     }
 
     [ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")]

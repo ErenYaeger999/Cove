@@ -5,6 +5,7 @@ internal static class DockRecentChecks
     internal static void Run()
     {
         CheckArguments();
+        CheckFileTargets();
         const string id = "Company.Editor_abc!App";
         var pin = new AppLink("Editor", "Editor.lnk", @"C:\Editor.exe", id);
         var window = new AppWindow(1, "Editor", pin.Executable, id, false);
@@ -34,6 +35,28 @@ internal static class DockRecentChecks
                 _ => true
             });
         if (!paths.SequenceEqual(expected)) throw new InvalidOperationException("Unexpected recent document ordering.");
+    }
+
+    private static void CheckFileTargets()
+    {
+        static void Check(string? executable, string? package, bool acceptsFiles)
+        {
+            var link = new AppLink("Test", "Test.lnk", executable, package);
+            var window = new AppWindow(1, "Test", executable, package, false);
+            var pinned = new DockApp("pin:Test", link.Name, link, []);
+            var running = new DockApp("running:Test", link.Name, null, [window]);
+            foreach (var app in new[] { pinned, running })
+                if (DockFiles.Accepts(app) != acceptsFiles || !DockFiles.CanRelaunch(app))
+                    throw new InvalidOperationException("File delivery must be separate from launching an application.");
+        }
+        foreach (string host in new[] { "CMD", "PowerShell", "pwsh", "wscript", "cscript", "wt", "WindowsTerminal", "wsl" })
+            Check($@"C:\Tools\{host}.exe", null, false);
+        Check(null, "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", false);
+        Check(null, "Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe!App", false);
+        Check(null, "Microsoft.PowerShell_8wekyb3d8bbwe!App", false);
+        Check(null, "Company.Editor_abc!App", true);
+        Check(@"C:\Editor.exe", null, true);
+        Check(@"C:\Windows\explorer.exe", null, true);
     }
 
     private static void CheckArguments()

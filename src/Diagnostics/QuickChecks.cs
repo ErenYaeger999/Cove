@@ -21,15 +21,43 @@ internal static class QuickChecks
             Enum.GetValues<QuickTile>().Length, "ambiguous tile command");
         Assert(QuickDevices.EndpointId(@"\\?\SWD#MMDEVAPI#{0.0.0.00000000}.{test}#{iface}") ==
             "{0.0.0.00000000}.{test}" && QuickDevices.EndpointId("other") == null, "endpoint ID");
-        var output = new OutputDevice("Headphones", "headphones", true);
-        Assert(!QuickDevices.AlreadyDefault(output, null) &&
-            !QuickDevices.AlreadyDefault(output, @"\\?\SWD#MMDEVAPI#speakers#{iface}") &&
-            QuickDevices.AlreadyDefault(output with { Selected = false }, @"\\?\SWD#MMDEVAPI#HEADPHONES#{iface}"),
-            "stale device check mark overrode the current endpoint");
+        CheckOutputRoles();
         var audio = new OutputRefresh();
         Assert(audio.Begin() && !audio.Begin() && !audio.Begin() && !audio.Complete() && audio.Reading &&
             audio.Complete() && !audio.Reading, "hotplug notification lost during device enumeration");
         CheckLightWrites();
+    }
+
+    private static void CheckOutputRoles()
+    {
+        // The menu's check mark is deliberately stale. Only the two synthetic
+        // render roles below exist, so any communications write fails the test.
+        var output = new OutputDevice("Headphones", "headphones", true, true);
+        string?[] current = ["speakers", "speakers"];
+        var writes = new List<int>();
+        bool Write(int role)
+        {
+            writes.Add(role);
+            current[role] = "HEADPHONES";
+            return true;
+        }
+        OutputChange Apply(Func<int, bool> write) =>
+            QuickDevices.ApplyOutput(output, () => (current[0], current[1]), write);
+        Assert(Apply(Write) == OutputChange.Complete && writes.SequenceEqual([0, 1]), "switch both output roles");
+        writes.Clear();
+        Assert(Apply(Write) == OutputChange.Complete && writes.Count == 0, "rewrote active output");
+        current = ["speakers", "speakers"];
+        Assert(Apply(role => role == 0 && Write(role)) == OutputChange.Partial, "missed failed media role");
+        writes.Clear();
+        Assert(Apply(Write) == OutputChange.Complete && writes.SequenceEqual([1]), "retry skipped media role");
+        writes.Clear();
+        current[0] = null;
+        Assert(Apply(Write) == OutputChange.Complete && writes.SequenceEqual([0]), "rewrote correct media role");
+        current = ["speakers", "speakers"];
+        Assert(Apply(_ => true) == OutputChange.Failed, "trusted success without an endpoint change");
+        writes.Clear();
+        Assert(Apply(role => { writes.Add(role); return false; }) == OutputChange.Failed &&
+            writes.SequenceEqual([0]), "changed media after the console write failed");
     }
 
     private static void CheckLightWrites()

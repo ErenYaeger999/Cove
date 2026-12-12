@@ -13,6 +13,7 @@ internal static class DockChecks
     {
         CheckOwnership();
         CheckSortIds();
+        CheckIconRefresh();
         DockApp[] apps = [
             new("pin:alpha", "Alpha", new("Alpha", "A.lnk", @"C:\Alpha.exe", null), []),
             new("pin:beta", "Beta", null, [new(22, "Beta", null, null, true)]),
@@ -75,6 +76,24 @@ internal static class DockChecks
         var command = DockFiles.FileCommand(@"C:\Alpha.exe", files);
         Expect(!command.UseShellExecute && command.ArgumentList.SequenceEqual(files),
             "Dropped paths must remain separate literal file arguments.");
+    }
+
+    private static void CheckIconRefresh()
+    {
+        using var scene = new Scene();
+        var pin = new AppLink("Alpha", "A.lnk", @"C:\Alpha.exe", null);
+        var app = new DockApp("pin:A.lnk", pin.Name, pin, []);
+        scene.SetApps([app], []); // first extraction failed
+        var running = app with { Windows = [new(11, pin.Name, pin.Executable, null, true)] };
+        Expect(!DesktopFeed.NeedsIcon(running, scene.Apps, false) && DesktopFeed.NeedsIcon(app, scene.Apps, true),
+            "Manual refresh should retry icon extraction without loading on every activation.");
+        scene.SetApps([app], new() { [app.Key] = new Bitmap(8, 8) });
+        scene.SetApps([running], []);
+        Expect(scene.ResolvedIcons == 1, "An unchanged app lost its cached icon.");
+        var changed = app with { Pin = pin with { Executable = @"C:\Other.exe" } };
+        Expect(DesktopFeed.NeedsIcon(changed, scene.Apps, false), "Retargeted pin skipped icon extraction.");
+        scene.SetApps([changed], []);
+        Expect(scene.ResolvedIcons == 0, "Retargeted pin inherited the previous application's icon.");
     }
 
     private static void CheckOwnership()

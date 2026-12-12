@@ -97,7 +97,7 @@ internal sealed partial class PreviewWindow
             if (!Current(s)) return;
             if (!s.Audio.Complete()) continue;
             s.Outputs = outputs;
-            UpdateQuick(scene.Details with { Output = outputs.FirstOrDefault(d => d.Selected)?.Name });
+            UpdateQuick(scene.Details with { Output = outputs.FirstOrDefault(d => d.Console)?.Name });
             return;
         } while (s.Audio.Reading);
     }

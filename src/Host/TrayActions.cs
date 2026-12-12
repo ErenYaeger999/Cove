@@ -205,7 +205,7 @@ internal sealed partial class PreviewWindow
             {
                 if (Valid()) Run(Command.Tray);
             });
-            if (tray.Items.Any(i => i.Pinned))
+            if (tray.HasPins)
                 menu.AddAction("取消全部固定", "\uE77A", () => { if (Valid()) TrayNotice(tray.Pin(null)); });
         }
         menu.Divider();

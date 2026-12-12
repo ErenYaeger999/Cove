@@ -55,6 +55,7 @@ internal sealed class TrayLayout
         }
     }
 
+    internal bool HasPins => pinned.Count > 0;
     internal bool IsPinned(string key) => pinned.Contains(key);
     internal void ClearPins() => pinned.Clear();
     internal bool TogglePin(string key)

@@ -153,6 +153,25 @@ internal sealed partial class SystemStatus : IDisposable
 
     internal bool SetMute(bool muted) => WithOutput(endpoint => endpoint.SetMute(muted, 0) >= 0);
 
+    // The output menu runs on a worker. Keep its enumerator separate from the
+    // UI thread's cached volume endpoint and read both non-communications roles.
+    internal static (string? Console, string? Multimedia) DefaultOutputs()
+    {
+        var reader = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+        string? Read(int role)
+        {
+            IMMDevice? device = null;
+            try
+            {
+                return reader.GetDefaultAudioEndpoint(0, role, out device) >= 0 && device != null &&
+                    device.GetId(out var id) >= 0 ? id : null;
+            }
+            finally { if (device != null) Marshal.ReleaseComObject(device); }
+        }
+        try { return (Read(0), Read(1)); }
+        finally { Marshal.ReleaseComObject(reader); }
+    }
+
     private void ReleaseOutput()
     {
         if (outputVolume == null) return;
@@ -230,7 +249,7 @@ internal sealed partial class SystemStatus : IDisposable
         }
 
         public int OnDefaultDeviceChanged(int flow, int role, nint id) =>
-            flow == 0 && role == 0 ? OutputsChanged() : 0;
+            flow == 0 && role is 0 or 1 ? OutputsChanged() : 0;
         public int OnNotify(nint data) { owner.changed?.Invoke(); return 0; }
         public int OnDeviceStateChanged(nint id, uint state) => OutputsChanged();
         public int OnDeviceAdded(nint id) => OutputsChanged();
@@ -276,6 +295,8 @@ internal sealed partial class SystemStatus : IDisposable
         [PreserveSig]
         int Activate(ref Guid id, uint context, nint parameters,
             [MarshalAs(UnmanagedType.IUnknown)] out object endpoint);
+        [PreserveSig] int OpenPropertyStore(uint access, out nint properties);
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
     }
 
     // Keep the COM slots in the exact order declared by endpointvolume.h.

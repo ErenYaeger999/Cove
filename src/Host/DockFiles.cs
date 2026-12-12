@@ -121,17 +121,30 @@ internal static class DockFiles
     // A regular shortcut can still be launched as-is, including unknown
     // arguments. Recreating a known multi-profile target needs a selector.
     internal static bool CanRelaunch(DockApp app) => !app.IsGroup && !app.AmbiguousProfile &&
-        ((app.Pin != null && !app.NeedsProfileSelector) || Accepts(app));
+        ((app.Pin != null && !app.NeedsProfileSelector) || CanStart(app, withFiles: false));
 
-    internal static bool Accepts(DockApp app)
+    internal static bool Accepts(DockApp app) => CanStart(app, withFiles: true);
+
+    // A terminal may treat even one literal filename as a command. Store
+    // pins can expose only the package identity until a window is running.
+    private static bool CommandHost(string? executable, string? package) =>
+        package?.StartsWith("Microsoft.WindowsTerminal", StringComparison.OrdinalIgnoreCase) == true ||
+        package?.StartsWith("Microsoft.PowerShell", StringComparison.OrdinalIgnoreCase) == true ||
+        Path.GetFileName(executable)?.ToLowerInvariant() is "cmd.exe" or "pwsh.exe" or "powershell.exe" or
+            "wscript.exe" or "cscript.exe" or "wt.exe" or "windowsterminal.exe" or "wsl.exe";
+
+    private static bool CanStart(DockApp app, bool withFiles)
     {
         if (app.IsGroup || app.AmbiguousProfile) return false;
-        if (string.IsNullOrWhiteSpace(app.Pin?.Arguments))
-            return !app.NeedsProfileSelector && (Package(app) != null || ProgramPath(app) != null);
-        return Package(app) == null && app.Pin.Executable != null && ProgramPath(app) is { } exe &&
-            Path.GetFileName(exe).ToLowerInvariant() is not ("explorer.exe" or "cmd.exe" or
-                "pwsh.exe" or "powershell.exe" or "wscript.exe" or "cscript.exe") &&
-            ProfileArguments(app.Pin.Arguments) != null;
+        var package = Package(app);
+        var exe = ProgramPath(app);
+        var arguments = app.Pin?.Arguments;
+        bool hasArguments = !string.IsNullOrWhiteSpace(arguments);
+        if ((withFiles || hasArguments) && CommandHost(exe, package)) return false;
+        if (!hasArguments) return !app.NeedsProfileSelector && (package != null || exe != null);
+        return package == null && app.Pin?.Executable != null && exe != null &&
+            !Path.GetFileName(exe).Equals("explorer.exe", StringComparison.OrdinalIgnoreCase) &&
+            ProfileArguments(arguments!) != null;
     }
 
     internal static ProcessStartInfo FileCommand(string executable, string[] files, string? arguments = null)
@@ -154,7 +167,7 @@ internal static class DockFiles
 
     internal static bool Start(DockApp app, string[] files)
     {
-        if (!Accepts(app)) return false;
+        if (!CanStart(app, withFiles: files.Length > 0)) return false;
         if (app.Pin is { } pin && pin.Launch.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
         {
             // The link may have been edited after drag-enter or menu creation.

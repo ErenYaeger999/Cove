@@ -19,23 +19,33 @@ internal sealed partial class Scene
     private bool Overflow => live && DockSlots.Length + 3 > State.Count;
     private int VisibleApps => State.Count - (Overflow ? 4 : 3);
 
+    // A folder takes one Dock slot, but each of its members has its own
+    // launcher entry. Sorting the Dock also leaves the launcher order intact.
+    private int FirstOverflowPage()
+    {
+        if (!Overflow) return 0;
+        var slot = DockSlots[VisibleApps];
+        var first = slot.IsGroup ? slot.Members[0] : slot;
+        return Math.Max(0, Array.IndexOf(Apps, first)) / 8;
+    }
+
     internal bool DockMenuAt(Point pixel) => DockReveal.Value == 1 &&
         (DockSurface.Contains(pixel) || State.IndexAt(pixel.X / Scale, pixel.Y / Scale) >= 0);
 
     internal (Rectangle Dock, Rectangle Panel) SetApps(DockApp[] apps, Dictionary<string, Bitmap> images)
     {
         live = true;
-        foreach (var key in appIcons.Keys.ToArray())
-            if (images.ContainsKey(key) || !apps.Any(app => app.Key == key))
-            {
-                appIcons[key].Dispose();
-                appIcons.Remove(key);
-            }
+        var indices = apps.Select((a, i) => (a.Key, i)).ToDictionary(pair => pair.Key, pair => pair.i);
+        // Keep a good bitmap after a transient failure, but never reuse it
+        // when the shortcut at the same path now opens a different target.
+        foreach (var old in Apps)
+            if ((images.ContainsKey(old.Key) || !indices.TryGetValue(old.Key, out int i) || apps[i].Pin != old.Pin) &&
+                appIcons.Remove(old.Key, out var stale))
+                stale.Dispose();
         foreach (var (key, image) in images) appIcons[key] = image;
         Apps = apps;
         // The launcher remains flat, independent of the user's local Dock folders.
         DockSlots = Arrangement.Project(apps);
-        var indices = apps.Select((a, i) => (a.Key, i)).ToDictionary(pair => pair.Key, pair => pair.i);
         slotCommands = DockSlots.Select((a, i) => Command.App + (a.IsGroup ? apps.Length + i : indices[a.Key])).ToArray();
         Attention.RemoveWhere(hwnd => !apps.Any(a => a.Windows.Any(w => w.Handle == hwnd && !w.Active)));
         appPage = Math.Min(appPage, PageCount - 1);

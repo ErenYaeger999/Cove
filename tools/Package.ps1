@@ -19,10 +19,18 @@ if ($Installer) {
     if (!$compiler) { throw 'Set COVE_ISCC to the path of Inno Setup 7 ISCC.exe with ChineseSimplified.isl.' }
 }
 $null = New-Item -Type Directory -Path $app
-& $Sdk publish "$root/src/Cove.csproj" -c Release --self-contained true -o $app -p:RestoreLockedMode=true -p:DebugType=None
+# Never reuse a developer/test build compiled with a local CodeView path.
+$obj = Join-Path $root ('.local/package-obj/' + (Split-Path $folder -Leaf))
+& $Sdk publish "$root/src/Cove.csproj" -c Release --self-contained true -o $app -p:RestoreLockedMode=true -p:DebugType=None -p:DebugSymbols=false "-p:IntermediateOutputPath=$obj/"
 if ($LASTEXITCODE -ne 0) { throw 'Self-contained publish failed.' }
 $product = (Get-Item "$app/Cove.exe").VersionInfo.ProductVersion
 if ($product.Split('+')[0] -ne $version) { throw 'Unexpected version in the published executable.' }
+$pe = [System.Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead("$app/Cove.dll"))
+try {
+    foreach ($entry in $pe.ReadDebugDirectory()) {
+        if ($entry.Type -in 'CodeView','EmbeddedPortablePdb') { throw 'Debug data found in the packaged Cove.dll.' }
+    }
+} finally { $pe.Dispose() }
 
 # Only the new publish output, the public docs and runtime notices are packaged.
 # Never copy a checkout, preview screenshots, or a previous user's settings.

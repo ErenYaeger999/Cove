@@ -16,7 +16,7 @@ internal sealed partial class DesktopSession : ApplicationContext
     private readonly CancellationTokenSource shutdown = new();
     internal SystemTray? SystemTray { get; private set; }
     private readonly List<PreviewWindow> windows = [];
-    private readonly TaskbarLease taskbar = new();
+    private readonly TaskbarLease taskbar;
     internal UpdateMonitor Updates { get; }
     internal readonly DesktopComposition Composition = new();
     private readonly NotifyIcon tray = new();
@@ -60,6 +60,7 @@ internal sealed partial class DesktopSession : ApplicationContext
 
     private DesktopSession(string? mode)
     {
+        taskbar = new TaskbarLease(Post, () => TaskbarFailed("任务栏守护进程意外退出"));
         var stored = DesktopOptions.Read(DesktopOptions.Location);
         options = stored with
         {
@@ -140,6 +141,17 @@ internal sealed partial class DesktopSession : ApplicationContext
         }
     }
 
+    private void TaskbarFailed(string reason)
+    {
+        if (exiting || !options.Desktop || !options.HideTaskbar) return;
+        options = options with { HideTaskbar = false };
+        StopSystemTray();
+        bool restored = taskbar.Release();
+        Rebuild();
+        Warning(restored ? $"{reason}，已为本次运行恢复 Windows 任务栏。"
+            : $"{reason}，任务栏恢复尚未确认。请运行 Cove.exe --restore-taskbar 重试。");
+    }
+
     private void StopSystemTray()
     {
         if (SystemTray == null) return;
@@ -192,16 +204,7 @@ internal sealed partial class DesktopSession : ApplicationContext
                 SystemTray ??= new SystemTray(Post, (items, header) =>
                 {
                     foreach (var view in windows) view.ReceiveTray(items, header);
-                }, () =>
-                {
-                    if (!options.HideTaskbar) return;
-                    StopSystemTray();
-                    bool restored = taskbar.Release();
-                    options = options with { HideTaskbar = false };
-                    Rebuild();
-                    Warning(restored ? "未能启动托盘，已为本次运行恢复 Windows 任务栏。"
-                        : "未能启动托盘，任务栏恢复尚未确认。请运行 Cove.exe --restore-taskbar 重试。");
-                });
+                }, () => TaskbarFailed("未能启动托盘"));
             foreach (var screen in layout)
             {
                 var window = new PreviewWindow(this, options, screen.Display, screen.Area);

@@ -94,7 +94,8 @@ internal static class DesktopChecks
             Check(data.Write(file) && DesktopOptions.Read(file) == data, "options round trip");
             File.WriteAllText(file, """{"SmartHide":true,"Animate":false,"SizeMode":2,"Material":1,"MenuBar":false}""");
             var migrated = DesktopOptions.Read(file);
-            Check(migrated == (data with { DockAutoHide = false, Material = Finish.Frost, MenuBar = false }),
+            Check(migrated.Extra?["SmartHide"].GetBoolean() == true &&
+                (migrated with { Extra = null }) == (data with { DockAutoHide = false, Material = Finish.Frost, MenuBar = false }),
                 "old window avoidance must not opt into auto-hide or reset preferences");
             File.WriteAllText(file, "{");
             Check(DesktopOptions.Read(file) == new DesktopOptions(), "malformed options");
@@ -169,6 +170,14 @@ internal static class DesktopChecks
             Check(result == SessionControl.Result.RestoreFailed &&
                 DesktopOptions.Read(config) == (initial with { HideTaskbar = false }), "restore failure or retained preference");
             Check(SessionControl.RestoreTaskbar(() => true, config) == SessionControl.Result.Success, "repeated restore");
+            File.WriteAllText(config, """{"HideTaskbar":true,"Zoom":false,"Future":{"gestures":["a",2]}}""");
+            Check(SessionControl.RestoreTaskbar(() => true, config) == SessionControl.Result.Success,
+                "could not restore a newer settings file");
+            var preserved = DesktopOptions.Read(config);
+            Check(!preserved.HideTaskbar && !preserved.Zoom && preserved.Extra?["Future"].GetProperty("gestures")[1].GetInt32() == 2,
+                "taskbar restore discarded unknown options");
+            Check(!(preserved with { WallpaperPath = new string('a', DesktopOptions.SizeLimit) }).Write(config) &&
+                !DesktopOptions.Read(config).Zoom, "oversized write replaced valid settings");
             Check(initial.Write(config), "reset options");
             using (File.Open(config, FileMode.Open, FileAccess.Read, FileShare.Read))
                 Check(SessionControl.RestoreTaskbar(() => true, config) == SessionControl.Result.SaveFailed,

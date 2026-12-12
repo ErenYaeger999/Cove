@@ -305,7 +305,7 @@ internal sealed partial class PreviewWindow : Form
                     null, (_, _) => session?.Change(Command.TaskbarHide, null));
             menu.Items.Add("更换壁纸…", null, (_, _) => Run(Command.Wallpaper));
             menu.Items.Add("检查更新…", null, (_, _) => Run(Command.CheckNow));
-            menu.Items.Add("刷新应用列表", null, (_, _) => feed?.Request(true));
+            menu.Items.Add("刷新应用列表", null, (_, _) => RefreshDockPins(refreshIcons: true));
             if (DockPins.HasHidden)
                 menu.Items.Add("恢复在 Dock 隐藏的系统固定项", null, (_, _) =>
                 {
@@ -437,7 +437,7 @@ internal sealed partial class PreviewWindow : Form
             case Keys.F1: Run(Command.About); break;
             case Keys.F2: Run(Command.Settings); break;
             case Keys.F3: Run(Command.Volume); break;
-            case Keys.F5: feed?.Request(true); break;
+            case Keys.F5: RefreshDockPins(refreshIcons: true); break;
             case Keys.Control | Keys.O: Run(Command.Open); break;
             case Keys.Escape:
                 if (scene.HasPanel) Run(Command.Close); else if (!IsDesktop) Close();

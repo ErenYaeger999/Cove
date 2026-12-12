@@ -157,10 +157,10 @@ internal sealed partial class PreviewWindow
         RefreshDockPins();
     }
 
-    private static void RefreshDockPins()
+    private static void RefreshDockPins(bool refreshIcons = false)
     {
         foreach (var host in Application.OpenForms.OfType<PreviewWindow>().ToArray())
-            host.feed?.Request(true);
+            host.feed?.Request(includePins: true, refreshIcons: refreshIcons);
     }
 
     private void CloseWindows(DockApp app)

@@ -7,7 +7,7 @@ namespace Cove;
 
 // The recovery process owns the temporary taskbar state. It snapshots the
 // shell before changing it and restores on both a normal release and host exit.
-internal sealed partial class TaskbarLease : IDisposable
+internal sealed partial class TaskbarLease(Action<Action> post, Action lost) : IDisposable
 {
     private const string OwnerMutex = @"Local\Cove.Taskbar.Owner.1";
     private EventWaitHandle? stop;
@@ -66,6 +66,13 @@ internal sealed partial class TaskbarLease : IDisposable
         Identity[] Visible, Guid Owner = default);
     private readonly record struct Identity(long Handle, uint Process);
 
+    // Process.Exited may run off-thread or during WaitForExit. Check ownership
+    // on the session thread, after any release or replacement has completed.
+    private void GuardExited(object? sender, EventArgs e) => post(() =>
+    {
+        if (guard != null && ReferenceEquals(sender, guard) && stop?.WaitOne(0) == false) lost();
+    });
+
     internal bool Acquire(bool all)
     {
         if (guard is { HasExited: false } && allScreens == all && stop?.WaitOne(0) == false) return true;
@@ -82,6 +89,8 @@ internal sealed partial class TaskbarLease : IDisposable
             { UseShellExecute = false, CreateNoWindow = true });
             if (guard != null)
             {
+                guard.Exited += GuardExited;
+                guard.EnableRaisingEvents = true;
                 for (int i = 0; i < 75 && !guard.HasExited; i++)
                     if (ready.WaitOne(100) && !guard.HasExited) return true;
             }

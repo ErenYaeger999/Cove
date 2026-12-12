@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 
 namespace Cove;
@@ -23,6 +24,29 @@ internal sealed partial class TaskbarLease
         }
         finally { done.Set(); first.GetAwaiter().GetResult(); }
         Check(Exclusive(() => true, 0, name), "new guard blocked after release");
+
+        // Unstarted Process objects stand in for guard identities. Simulate
+        // queued notifications without starting a process or touching Explorer.
+        using (var firstGuard = new Process())
+        using (var nextGuard = new Process())
+        using (var stopSignal = new EventWaitHandle(false, EventResetMode.ManualReset))
+        {
+            var queue = new Queue<Action>();
+            int losses = 0;
+            var lease = new TaskbarLease(queue.Enqueue, () => losses++) { guard = firstGuard, stop = stopSignal };
+            lease.GuardExited(firstGuard, EventArgs.Empty);
+            Check(losses == 0, "guard exit bypassed UI dispatch");
+            lease.guard = nextGuard;
+            queue.Dequeue()();
+            Check(losses == 0, "stale guard exit disabled its replacement");
+            lease.GuardExited(nextGuard, EventArgs.Empty);
+            queue.Dequeue()();
+            Check(losses == 1, "unexpected guard exit ignored");
+            lease.GuardExited(nextGuard, EventArgs.Empty);
+            stopSignal.Set();
+            queue.Dequeue()();
+            Check(losses == 1, "intentional guard stop reported as failure");
+        }
 
         var file = Path.Combine(folder, "lease.json");
         try

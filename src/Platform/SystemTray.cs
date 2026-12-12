@@ -32,6 +32,7 @@ internal sealed class SystemTray : IDisposable
     private readonly Action<IReadOnlyList<TrayItem>, bool> publish;
     private bool disposed;
     internal IReadOnlyList<TrayItem> Items { get; private set; } = [];
+    internal bool HasPins => layout.HasPins;
 
     internal SystemTray(Action<Action> post, Action<IReadOnlyList<TrayItem>, bool> publish, Action unavailable)
     {

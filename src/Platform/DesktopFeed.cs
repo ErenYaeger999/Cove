@@ -9,7 +9,7 @@ internal sealed class DesktopFeed : IDisposable
     private readonly AutoResetEvent wake = new(false);
     private readonly object gate = new();
     private readonly Action<DockApp[], Dictionary<string, Bitmap>> deliver;
-    private bool stop, reread;
+    private bool stop, reread, reloadIcons;
     private Action? readRecent;
     private readonly FileSystemWatcher? watcher;
     private DockApp[] previous = [];
@@ -40,12 +40,13 @@ internal sealed class DesktopFeed : IDisposable
         Request(true);
     }
     private void PinChanged(object? sender, FileSystemEventArgs e) => Request(true);
-    internal void Request(bool includePins = false)
+    internal void Request(bool includePins = false, bool refreshIcons = false)
     {
         lock (gate)
         {
             if (stop) return;
-            reread |= includePins;
+            reread |= includePins || refreshIcons;
+            reloadIcons |= refreshIcons;
             wake.Set();
         }
     }
@@ -60,13 +61,18 @@ internal sealed class DesktopFeed : IDisposable
         }
     }
 
+    // A failed Shell extraction produces no bitmap. An explicit refresh
+    // should retry it even if the application list has not changed.
+    internal static bool NeedsIcon(DockApp app, DockApp[] previous, bool refreshIcons) =>
+        refreshIcons || !previous.Any(p => p.Key == app.Key && p.Pin == app.Pin);
+
     private void Work()
     {
         using (wake)
             while (true)
             {
                 wake.WaitOne();
-                bool load;
+                bool load, refreshIcons;
                 Action? recent;
                 lock (gate)
                 {
@@ -75,6 +81,8 @@ internal sealed class DesktopFeed : IDisposable
                     readRecent = null;
                     load = reread;
                     reread = false;
+                    refreshIcons = reloadIcons;
+                    reloadIcons = false;
                 }
                 var images = new Dictionary<string, Bitmap>();
                 try
@@ -92,7 +100,7 @@ internal sealed class DesktopFeed : IDisposable
                         pair.First.Pin == pair.Second.Pin && pair.First.Windows.SequenceEqual(pair.Second.Windows)) && !load) continue;
                     foreach (var app in next)
                     {
-                        if (previous.Any(p => p.Key == app.Key && p.Pin == app.Pin)) continue;
+                        if (!NeedsIcon(app, previous, refreshIcons)) continue;
                         try
                         {
                             var icon = AppArtwork.Load(app.Pin, app.Windows.FirstOrDefault(), 96);

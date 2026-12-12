@@ -54,13 +54,32 @@ begin
     NewLine + NewLine + '安装位置' + NewLine + ExpandConstant('{app}');
 end;
 
+function InstallerProcessId(): LongWord;
+  external 'GetCurrentProcessId@kernel32.dll stdcall';
+
+function ProcessIdToSessionId(ProcessId: LongWord; var SessionId: LongWord): Boolean;
+  external 'ProcessIdToSessionId@kernel32.dll stdcall';
+
+function RequiresShutdownCheck(): Boolean;
+var
+  SessionId: LongWord;
+begin
+  { Old binaries may be damaged. Only depend on them if the session has a
+    host, a taskbar guard or a recovery record that needs verification. }
+  Result := True;
+  if CheckForMutexes('Local\Cove.Desktop.0,Local\Cove.Taskbar.Owner.1') then
+    Exit;
+  if ProcessIdToSessionId(InstallerProcessId(), SessionId) then
+    Result := FileExists(ExpandConstant('{localappdata}\Cove\taskbar-') + IntToStr(SessionId) + '.json');
+end;
+
 function StopInstalledCopy(): Boolean;
 var
   Exe: String;
   ExitCode: Integer;
 begin
   Exe := ExpandConstant('{app}\Cove.exe');
-  Result := not FileExists(Exe);
+  Result := (not FileExists(Exe)) or (not RequiresShutdownCheck());
   if not Result then
     Result := Exec(Exe, '--quit', ExpandConstant('{app}'), SW_HIDE,
       ewWaitUntilTerminated, ExitCode) and (ExitCode = 0);

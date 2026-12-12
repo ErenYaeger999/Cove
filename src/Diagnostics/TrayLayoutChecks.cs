@@ -26,6 +26,8 @@ internal static class TrayLayoutChecks
             layout = TrayLayout.Load(path);
             Expect(layout.IsPinned("a") && !layout.IsPinned("b") && layout.IsPinned("c") &&
                 layout.IsPinned("d"), "Tray pins changed after reload.");
+            Expect(layout.HasPins && !layout.Order(["b"]).Any(layout.IsPinned) && !layout.TogglePin("b"),
+                "Offline pins must still expose the reset command when all slots are taken.");
             string[] active = ["b", "a", "d"];
             Expect(layout.Order(active).SequenceEqual(["b", "d", "a"]), "Missing icon left a gap.");
             layout.Move("b", "c", active);
@@ -33,6 +35,8 @@ internal static class TrayLayoutChecks
             Expect(layout.Order(ids).SequenceEqual(["c", "b", "d", "a"]), "Stale drag moved an app.");
             layout.Move("a", "b", active);
             layout.ClearPins();
+            Expect(!layout.HasPins && layout.TogglePin("b") && layout.TogglePin("b") && !layout.HasPins,
+                "Clearing offline pins did not release all slots.");
             Expect(layout.Save(), "Cannot replace tray layout.");
             layout = TrayLayout.Load(path);
             Expect(!ids.Any(layout.IsPinned) && layout.Order(["e", "a", "c", "b", "d", "e"])

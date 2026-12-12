@@ -218,6 +218,15 @@ internal static class PreviewChecks
         using (scene.Snapshot()) { }
         scene.Act(Command.Next);
         Expect(s.Panel == Pane.Apps && !s.Moving, "Page change re-opened launcher.");
+        int overflow = s.Count - 4;
+        var items = scene.Apps;
+        Expect(overflow >= 8 && scene.Arrangement.Move(items, items[0], items[overflow], false), "Reorder overflow item.");
+        scene.SetApps(items, new());
+        scene.Act(Command.More); Finish(s);
+        var area = scene.PopupSurface;
+        Expect(scene.DockSlots[overflow] == items[0] && scene.Hit(new(area.Left + 57, area.Top + 108)) == Command.App,
+            "More missed the first hidden application after reordering.");
+        scene.Arrangement.Reset();
         scene.Act(Command.Settings);
         scene.SetApps(apps, new());
         Expect(s.Selected == s.SettingsIndex, "Settings anchor not updated.");

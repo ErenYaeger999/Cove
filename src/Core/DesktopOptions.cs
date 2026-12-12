@@ -6,6 +6,11 @@ namespace Cove;
 
 internal sealed record DesktopOptions
 {
+    internal const int SizeLimit = 65536;
+    // Installed and portable copies can use different versions of the same
+    // settings file. Preserve keys that this copy does not yet understand.
+    [System.Text.Json.Serialization.JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; init; }
     public bool Desktop { get; init; } = true;
     public bool DockAutoHide { get; init; }
     public bool AllScreens { get; init; } = true;
@@ -55,7 +60,7 @@ internal sealed record DesktopOptions
     {
         try
         {
-            if (File.Exists(path) && new FileInfo(path).Length < 65536 &&
+            if (File.Exists(path) && new FileInfo(path).Length < SizeLimit &&
                 JsonSerializer.Deserialize<DesktopOptions>(File.ReadAllBytes(path)) is { } data)
                 return data with
                 {
@@ -70,14 +75,22 @@ internal sealed record DesktopOptions
 
     internal bool Write(string path)
     {
+        string temp = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(this);
+            if (bytes.Length >= SizeLimit) return false;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllBytes(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(this));
-            File.Move(path + ".tmp", path, true);
+            File.WriteAllBytes(temp, bytes);
+            File.Move(temp, path, true);
             return true;
         }
-        catch (Exception e) when (Recoverable(e)) { return false; }
+        catch (Exception e) when (Recoverable(e))
+        {
+            try { File.Delete(temp); }
+            catch (Exception cleanup) when (Recoverable(cleanup)) { }
+            return false;
+        }
     }
 }
 

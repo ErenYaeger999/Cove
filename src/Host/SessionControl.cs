@@ -59,7 +59,7 @@ internal static class SessionControl
             DesktopOptions Read()
             {
                 using var stream = File.OpenRead(settings);
-                if (stream.Length >= 65536) throw new JsonException();
+                if (stream.Length >= DesktopOptions.SizeLimit) throw new JsonException();
                 return JsonSerializer.Deserialize<DesktopOptions>(stream) ?? throw new JsonException();
             }
 

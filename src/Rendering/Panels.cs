@@ -67,7 +67,7 @@ internal sealed partial class Scene
                     refresh = true;
                     break;
                 case Command.More:
-                    appPage = Math.Min(VisibleApps / 8, PageCount - 1);
+                    appPage = FirstOverflowPage();
                     if (State.Panel != Pane.Apps || State.Reveal.Target == 0) State.Show(Pane.Apps, 0);
                     refresh = true;
                     break;
