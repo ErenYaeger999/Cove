@@ -12,11 +12,11 @@ internal static class Program
         {
             switch (args)
             {
-                case [] or ["--desktop"] or ["--preview"] or ["--controls"] or ["--startup"]:
+                case [] or ["--desktop"] or ["--preview"] or ["--controls"] or ["--startup"] or ["--restore-taskbar"]:
                     DesktopSession.Run(args.FirstOrDefault());
                     break;
-                case ["--taskbar-guard", var pid, var token] when int.TryParse(pid, out var parent):
-                    return TaskbarLease.Watch(parent, token);
+                case ["--taskbar-guard", var pid, var token, "all" or "primary"] when int.TryParse(pid, out var parent):
+                    return TaskbarLease.Watch(parent, token, args[3] == "all");
                 case ["--test"]:
                     WallpaperChecks.Run();
                     GlassChecks.Run();

@@ -2,7 +2,7 @@
 
 Windows 11 上的轻量桌面程序坞、状态栏和快捷控制中心。默认使用现有壁纸和液态玻璃，支持多屏与窗口预览。
 
-**当前版本为 0.3.0-preview.1。** 初次启动会在各显示器的工作区显示独立 Dock 和顶栏，透明区域可直接操作原来的桌面与应用。默认保留系统任务栏，登录启动默认关闭。退出时通过托盘图标右键选择「退出 Cove」。
+**当前版本为 0.3.0-preview.2。** 初次启动会在各显示器的工作区显示独立 Dock 和顶栏，透明区域可直接操作原来的桌面与应用。默认保留系统任务栏，登录启动默认关闭。退出时右键 Dock 上的设置图标，选择「退出 Cove」。
 
 ## 快速体验
 
@@ -11,7 +11,7 @@ Windows 11 上的轻量桌面程序坞、状态栏和快捷控制中心。默认
 | 操作 | 交互 |
 | --- | --- |
 | 找回收起的 Dock | 前台窗口遮挡时，指针停在工作区底边中间。Windows 任务栏常驻底部时，停在其上沿紧贴的工作区内。顶栏从屏幕上沿唤出。全屏时禁止边缘唤出 |
-| 设置和退出 | 单击 Dock 右起第二枚蓝紫色图标或 Cove 托盘图标。在「桌面」页切换窗口与桌面模式、多屏、智能避让、登录启动和临时自动隐藏任务栏。托盘右键也可切换模式或退出 |
+| 设置和退出 | 单击 Dock 右起第二枚蓝紫色图标或 Cove 托盘图标。在「桌面」页切换窗口与桌面模式、多屏、智能避让、登录启动和隐藏 Windows 任务栏。右键 Dock 设置图标可直接恢复系统任务栏 |
 | 窗口与分组 | 悬停约 350 毫秒预览，单击切换或还原，再点前台单窗口应用可最小化。多窗口展开卡片。中键请求再开实例，右键查看菜单 |
 | 排序、合并、文件 | 把应用拖到另一个图标松手调整顺序，停留约 520 毫秒后松手成组。右键可解散或恢复系统顺序。把文件拖到支持的应用图标，可交由该应用打开 |
 | 快捷设置 | 单击右上角状态图标。可选输出设备、单独调节应用音量和静音、调节当前屏幕亮度、控制当前媒体。用「编辑」从十个入口中选四个，选中已在别处的入口会交换位置 |
@@ -22,7 +22,7 @@ Windows 11 上的轻量桌面程序坞、状态栏和快捷控制中心。默认
 
 个人配置保存在 `%LOCALAPPDATA%\Cove\`，含所选壁纸路径、外观、Dock 排序与快捷按钮布局。图片选择只影响 Cove。玻璃折射取样自壁纸，桌面模式允许下层窗口微微透出。窗口缩略图由 DWM 按需显示，不保存缩略图。应用分组与固定顺序取决于 Windows 可读记录，Cove 的自定义排列不回写系统任务栏。
 
-仅在手动开启相应开关后，Cove 才会设置当前用户的登录启动项或请求系统任务栏自动隐藏。自动隐藏保留 Windows 边缘唤出，正常退出会还原，另有恢复进程处理主程序意外退出。强制结束整个进程树时可能需要在 Windows 任务栏设置中手动还原。
+**只显示 Cove 的 Dock** 时，右键 Dock 的设置图标，选「隐藏 Windows 任务栏」。这个偏好会保存。Windows 任务栏和系统托盘会一起收起。可在同一菜单选「恢复 Windows 任务栏」，也可从程序目录运行 `Cove.exe --restore-taskbar`。切换到窗口预览或退出时会尝试恢复之前的系统状态。只有开启隐藏时才需要额外的守护进程。若两个进程同时终止，可用上述恢复命令处理。
 
 ## 在本机测到了什么
 
@@ -65,4 +65,4 @@ pwsh -NoProfile -File .\build.ps1 -Package
 
 Windows 接口参考 Microsoft Learn 的 [PeekMessageW](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-peekmessagew)、[DwmFlush](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmflush)、[线程调度与 EcoQoS](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setthreadinformation)、[读取系统壁纸](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow)和[打开 Windows 设置](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings)。
 
-桌面层和控制中心参考 Microsoft 的 [分层窗口与透明区域](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features#layered-windows)、[局部更新](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-updatelayeredwindowinfo)、[任务栏自动隐藏](https://learn.microsoft.com/en-us/windows/win32/shell/abm-setstate)、[DWM 窗口缩略图](https://learn.microsoft.com/en-us/windows/win32/dwm/thumbnail-ovw)、[显示器亮度](https://learn.microsoft.com/en-us/windows/win32/api/highlevelmonitorconfigurationapi/nf-highlevelmonitorconfigurationapi-getmonitorbrightness)和[媒体会话](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager)。交互参考 [Seelen UI 窗口预览](https://github.com/eythaann/Seelen-UI/releases/tag/v2.8.11)、[YASB 音量组件](https://github.com/amnweb/yasb/blob/v2.0.9/docs/widgets/%28Widget%29-Volume.md)与 [Atrium 的玻璃错位反馈](https://github.com/wynter-yaxley/atrium-desktop/issues/385)。蓝牙驱动电量键参考 [windows-taskbar-battery](https://github.com/renanleonel/windows-taskbar-battery)。
+桌面层和控制中心参考 Microsoft 的 [窗口显示控制](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindowasync)、[分层窗口与透明区域](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features#layered-windows)、[局部更新](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-updatelayeredwindowinfo)、[任务栏自动隐藏](https://learn.microsoft.com/en-us/windows/win32/shell/abm-setstate)、[DWM 窗口缩略图](https://learn.microsoft.com/en-us/windows/win32/dwm/thumbnail-ovw)、[显示器亮度](https://learn.microsoft.com/en-us/windows/win32/api/highlevelmonitorconfigurationapi/nf-highlevelmonitorconfigurationapi-getmonitorbrightness)和[媒体会话](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager)。交互参考 [Seelen UI 窗口预览](https://github.com/eythaann/Seelen-UI/releases/tag/v2.8.11)、[YASB 音量组件](https://github.com/amnweb/yasb/blob/v2.0.9/docs/widgets/%28Widget%29-Volume.md)与 [Atrium 的玻璃错位反馈](https://github.com/wynter-yaxley/atrium-desktop/issues/385)。蓝牙驱动电量键参考 [windows-taskbar-battery](https://github.com/renanleonel/windows-taskbar-battery)。

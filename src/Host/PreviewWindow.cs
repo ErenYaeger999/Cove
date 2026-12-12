@@ -239,6 +239,9 @@ internal sealed partial class PreviewWindow : Form
             if (Scene.IsStatus(hit)) { Run(Command.SystemInput + (hit - Command.Input)); return; }
             var menu = new ContextMenuStrip();
             menu.Items.Add("桌面设置", null, (_, _) => Run(Command.Settings));
+            if (IsDesktop)
+                menu.Items.Add(scene.Options.HideTaskbar ? "恢复 Windows 任务栏" : "隐藏 Windows 任务栏",
+                    null, (_, _) => session?.Change(Command.TaskbarHide, null));
             menu.Items.Add("更换壁纸…", null, (_, _) => Run(Command.Wallpaper));
             menu.Items.Add("刷新应用列表", null, (_, _) => feed?.Request(true));
             menu.Items.Add(new ToolStripSeparator());

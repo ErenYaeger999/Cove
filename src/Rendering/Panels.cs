@@ -270,7 +270,7 @@ internal sealed partial class Scene
                 Toggle(174, "窗口遮挡时自动避让", Options.SmartHide, Command.SmartHide);
                 Toggle(217, "在所有显示器上显示", Options.AllScreens, Command.AllScreens);
                 Toggle(260, "登录后启动 Cove", Options.StartOnLogin, Command.StartOnLogin);
-                Toggle(303, "临时自动隐藏系统任务栏", Options.HideTaskbar, Command.TaskbarHide);
+                Toggle(303, "隐藏 Windows 任务栏", Options.HideTaskbar, Command.TaskbarHide);
                 Text(g, Options.Desktop ? "全屏时不唤出  ·  退出时恢复任务栏" : "避让和任务栏选项在桌面模式下生效", 24, 335, 12, Muted);
                 Button(new(22, 351, 318, 34), "退出 Cove", Command.Exit);
                 break;
@@ -319,7 +319,7 @@ internal sealed partial class Scene
                 break;
             case Pane.About:
                 Text(g, "Windows 11 桌面   /   " + Application.ProductVersion.Split('+')[0], 24, 78, 14, Muted);
-                Text(g, "从托盘可打开设置、切换模式或退出。", 24, 111, 13.5f, Ink);
+                Text(g, "右键 Dock 设置图标可管理任务栏或退出。", 24, 111, 13.5f, Ink);
                 Text(g, "F2    桌面设置          F3    快捷设置", 24, 153, 14, Ink);
                 Text(g, "F5    刷新应用          Ctrl + O    选择壁纸", 24, 186, 14, Ink);
                 Text(g, "Esc   收起面板", 24, 219, 14, Ink);

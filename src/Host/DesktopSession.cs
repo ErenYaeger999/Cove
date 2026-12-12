@@ -10,7 +10,8 @@ internal sealed class DesktopSession : ApplicationContext
     private const string Instance = @"Local\Cove.Desktop.0";
     private readonly EventWaitHandle activate = new(false, EventResetMode.AutoReset, Instance + ".Settings");
     private readonly EventWaitHandle controls = new(false, EventResetMode.AutoReset, Instance + ".Controls");
-    private readonly RegisteredWaitHandle settingsWatch, controlsWatch;
+    private readonly EventWaitHandle restore = new(false, EventResetMode.AutoReset, Instance + ".Restore");
+    private readonly RegisteredWaitHandle settingsWatch, controlsWatch, restoreWatch;
     private readonly List<PreviewWindow> windows = [];
     private readonly TaskbarLease taskbar = new();
     private readonly NotifyIcon tray = new();
@@ -28,7 +29,7 @@ internal sealed class DesktopSession : ApplicationContext
         if (!fresh)
         {
             if (mode != "--startup" && EventWaitHandle.TryOpenExisting(
-                Instance + (mode == "--controls" ? ".Controls" : ".Settings"), out var signal))
+                Instance + (mode switch { "--controls" => ".Controls", "--restore-taskbar" => ".Restore", _ => ".Settings" }), out var signal))
             {
                 using (signal) signal.Set();
             }
@@ -36,6 +37,13 @@ internal sealed class DesktopSession : ApplicationContext
         }
         try
         {
+            TaskbarLease.Recover();
+            if (mode == "--restore-taskbar")
+            {
+                var stored = DesktopOptions.Read(DesktopOptions.Location);
+                if (stored.HideTaskbar) (stored with { HideTaskbar = false }).Write(DesktopOptions.Location);
+                return;
+            }
             using var app = new DesktopSession(mode);
             Application.Run(app);
         }
@@ -72,6 +80,10 @@ internal sealed class DesktopSession : ApplicationContext
         SystemEvents.PowerModeChanged += PowerChanged;
         settingsWatch = Watch(activate, Command.Settings);
         controlsWatch = Watch(controls, Command.Network);
+        restoreWatch = ThreadPool.RegisterWaitForSingleObject(restore, (_, _) => Post(() =>
+        {
+            if (options.HideTaskbar) Change(Command.TaskbarHide, null);
+        }), null, -1, false);
         UpdateLease();
         Rebuild();
         if (mode == "--controls") Post(() => Open(Command.Network));
@@ -80,7 +92,7 @@ internal sealed class DesktopSession : ApplicationContext
     private void UpdateLease()
     {
         if (!options.Desktop || !options.HideTaskbar) taskbar.Dispose();
-        else if (!taskbar.Acquire())
+        else if (!taskbar.Acquire(options.AllScreens))
         {
             options = options with { HideTaskbar = false };
             Warning("未能确认恢复机制或自动隐藏状态，已保留系统任务栏。");
@@ -193,8 +205,10 @@ internal sealed class DesktopSession : ApplicationContext
             SystemEvents.PowerModeChanged -= PowerChanged;
             settingsWatch.Unregister(null);
             controlsWatch.Unregister(null);
+            restoreWatch.Unregister(null);
             activate.Dispose();
             controls.Dispose();
+            restore.Dispose();
             displays.Dispose();
             taskbar.Dispose();
             CloseWindows();

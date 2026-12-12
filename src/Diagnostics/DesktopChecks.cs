@@ -9,7 +9,7 @@ internal static class DesktopChecks
         if (!ok) throw new InvalidOperationException("Desktop: " + label);
     }
 
-    internal static void Run()
+    private static void CheckVisibility()
     {
         var display = new Rectangle(-1920, 127, 1920, 1080);
         var work = new Rectangle(-1920, 127, 1920, 1020);
@@ -21,6 +21,34 @@ internal static class DesktopChecks
         Check(At(new(-1900, 128, 280, 100)) == new DesktopVisibility(false, false, true), "top edge");
         Check(At(new(-1910, 240, 230, 120)) == default, "untouched");
 
+        const uint caption = 0x00C00000, thickFrame = 0x00040000, popup = 0x80000000;
+        var covered = new DesktopVisibility(false, true, true);
+        foreach (var screen in new[] { display, new Rectangle(0, 0, 2560, 1440) })
+        {
+            DesktopVisibility AutoHide(Rectangle? client, bool zoomed, uint style) =>
+                DesktopVisibility.Evaluate(screen, screen, screen, dock, 44, client, zoomed, style);
+            var belowTitle = Rectangle.FromLTRB(screen.Left, screen.Top + 32, screen.Right, screen.Bottom);
+            Check(AutoHide(belowTitle, true, caption | thickFrame) == covered, "maximized with taskbar hidden");
+            Check(AutoHide(belowTitle, false, caption) == covered, "outer frame alone covers screen");
+            Check(AutoHide(screen, true, thickFrame) == covered, "maximized custom title bar");
+            Check(AutoHide(null, true, thickFrame) == covered, "unavailable maximized client");
+            Check(AutoHide(screen, false, popup).FullScreen, "borderless full screen");
+            Check(AutoHide(screen, true, popup).FullScreen, "maximized borderless game");
+            Check(AutoHide(screen, false, thickFrame).FullScreen, "full-screen client retains resize style");
+            var inset = screen with { Height = screen.Height - 2 };
+            Check(DesktopVisibility.Evaluate(screen, inset, inset, dock, 44, inset, true, thickFrame) == covered,
+                "maximized above thin auto-hide strip");
+        }
+        Check(DesktopVisibility.ShellVisibility("Shell_TrayWnd", covered) == covered &&
+            DesktopVisibility.ShellVisibility("Shell_SecondaryTrayWnd", At(display)) == At(display),
+            "taskbar focus lost underlying occlusion");
+        Check(DesktopVisibility.ShellVisibility("Progman", covered) == default(DesktopVisibility) &&
+            DesktopVisibility.ShellVisibility("ordinary", covered) == null, "desktop and application focus");
+    }
+
+    internal static void Run()
+    {
+        CheckVisibility();
         var data = new DesktopOptions { Desktop = true, Animate = false, SizeMode = 2, SmartHide = false };
         string file = Path.Combine(Path.GetTempPath(), "Cove-check-" + Guid.NewGuid().ToString("N") + ".json");
         try
