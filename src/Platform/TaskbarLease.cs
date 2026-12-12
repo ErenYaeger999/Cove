@@ -7,8 +7,9 @@ namespace Cove;
 
 // The recovery process owns the temporary taskbar state. It snapshots the
 // shell before changing it and restores on both a normal release and host exit.
-internal sealed class TaskbarLease : IDisposable
+internal sealed partial class TaskbarLease : IDisposable
 {
+    private const string OwnerMutex = @"Local\Cove.Taskbar.Owner.1";
     private EventWaitHandle? stop;
     private Process? guard;
     private bool allScreens;
@@ -17,26 +18,58 @@ internal sealed class TaskbarLease : IDisposable
 
     // If Windows ended the entire process tree, the guard could not run its
     // finally block. The next instance can finish restoring its own changes.
-    internal static bool Recover()
+    private static bool Exclusive(Func<bool> work, int timeout = 3200, string name = OwnerMutex)
+    {
+        using var mutex = new Mutex(false, name);
+        try { if (!mutex.WaitOne(timeout)) return false; }
+        catch (AbandonedMutexException) { /* The previous guard died. Its snapshot is still authoritative. */ }
+        try { return work(); }
+        finally { mutex.ReleaseMutex(); }
+    }
+
+    internal static bool Recover() => Exclusive(() => RecoverOwned(RecoveryFile));
+
+    // A quit request never takes over an active guard or modifies the stored preference.
+    internal static bool Released() => Exclusive(() =>
+    {
+        try { return ReadBackup(RecoveryFile) == null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return false; }
+    });
+
+    private static Backup? ReadBackup(string file)
     {
         try
         {
-            if (!File.Exists(RecoveryFile)) return true;
-            var snapshot = JsonSerializer.Deserialize<Backup>(File.ReadAllBytes(RecoveryFile));
-            if (snapshot?.Visible == null) return false;
-            Taskbars.Recover(snapshot);
-            return !File.Exists(RecoveryFile);
+            using var input = File.OpenRead(file);
+            if (input.Length > 1024 * 1024) throw new JsonException();
+            return JsonSerializer.Deserialize<Backup>(input) is { Visible: not null } snapshot &&
+                snapshot.Visible.All(entry => entry.Handle != 0 && entry.Process != 0)
+                ? snapshot : throw new JsonException();
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return null; }
+    }
+
+    private static bool RecoverOwned(string file)
+    {
+        try
+        {
+            var snapshot = ReadBackup(file);
+            return snapshot == null || Taskbars.Recover(snapshot, file);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return false; }
     }
 
-    private sealed record Backup(bool AllScreens, bool AutoHide, Identity[] Visible);
+    // Owner is absent only in snapshots created by older versions.
+    private sealed record Backup(
+        [property: System.Text.Json.Serialization.JsonRequired] bool AllScreens,
+        [property: System.Text.Json.Serialization.JsonRequired] bool AutoHide,
+        Identity[] Visible, Guid Owner = default);
     private readonly record struct Identity(long Handle, uint Process);
 
     internal bool Acquire(bool all)
     {
-        if (guard is { HasExited: false } && allScreens == all) return true;
-        Dispose();
+        if (guard is { HasExited: false } && allScreens == all && stop?.WaitOne(0) == false) return true;
+        if (!Release()) return false;
         string token = Guid.NewGuid().ToString("N");
         string name = @"Local\Cove.Restore." + token;
         try
@@ -50,23 +83,29 @@ internal sealed class TaskbarLease : IDisposable
             if (guard != null)
             {
                 for (int i = 0; i < 75 && !guard.HasExited; i++)
-                    if (ready.WaitOne(100)) return !guard.HasExited;
+                    if (ready.WaitOne(100) && !guard.HasExited) return true;
             }
         }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or UnauthorizedAccessException) { }
-        Dispose();
+        Release();
         return false;
     }
 
-    public void Dispose()
+    internal bool Release()
     {
         stop?.Set();
-        if (guard != null && guard.WaitForExit(3200)) Recover();
+        // Keep the process reference while it is restoring. A retry must wait
+        // on the very same guard instead of creating a competing writer.
+        if (guard != null && !guard.WaitForExit(3200)) return false;
+        bool verify = guard != null;
         guard?.Dispose();
         stop?.Dispose();
         guard = null;
         stop = null;
+        return !verify || Recover();
     }
+
+    public void Dispose() => Release();
 
     internal static int Watch(int pid, string token, bool all)
     {
@@ -80,20 +119,24 @@ internal sealed class TaskbarLease : IDisposable
         process.Exited += (_, _) => ended.Set();
         process.EnableRaisingEvents = true;
         if (process.HasExited || stop.WaitOne(0)) return 0;
-        if (!Recover()) return 1;
-        var original = Taskbars.Capture(all);
-        if (original == null || !original.Save()) return 1;
-        try
+        return Exclusive(() =>
         {
-            if (!original.Hide()) return 1;
-            ready.Set();
-            WaitHandle[] signals = [stop, ended];
-            // Explorer may create new handles when displays change or it restarts.
-            while (WaitHandle.WaitAny(signals, 1800) == WaitHandle.WaitTimeout)
-                original.Maintain();
-            return 0;
-        }
-        finally { original.Restore(); }
+            if (!RecoverOwned(RecoveryFile) || process.HasExited || stop.WaitOne(0)) return false;
+            var original = Taskbars.Capture(all, Guid.ParseExact(token, "N"));
+            if (original == null || !original.Save()) return false;
+            bool restored;
+            try
+            {
+                if (!original.Hide()) return false;
+                ready.Set();
+                WaitHandle[] signals = [stop, ended];
+                // Explorer may create new handles when displays change or it restarts.
+                while (WaitHandle.WaitAny(signals, 1800) == WaitHandle.WaitTimeout)
+                    original.Maintain();
+            }
+            finally { restored = original.Restore(); }
+            return restored;
+        }, 0) ? 0 : 1;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -114,7 +157,8 @@ internal sealed class TaskbarLease : IDisposable
     [DllImport("user32")] private static extern bool ShowWindowAsync(nint window, int command);
 
     private readonly record struct Bar(nint Handle, uint Process);
-    private sealed class Taskbars(bool all, bool autoHide)
+    private enum BarAction { Ignore, Hide, Retry }
+    private sealed class Taskbars(bool all, bool autoHide, Guid owner, string path)
     {
         private readonly Dictionary<Bar, bool> visible = [];
 
@@ -123,22 +167,34 @@ internal sealed class TaskbarLease : IDisposable
             try
             {
                 var snapshot = new Backup(all, autoHide, visible.Where(entry => entry.Value)
-                    .Select(entry => new Identity(entry.Key.Handle, entry.Key.Process)).ToArray());
-                string path = RecoveryFile;
+                    .Select(entry => new Identity(entry.Key.Handle, entry.Key.Process)).ToArray(), owner);
+                if (ReadBackup(path) is { } current && current.Owner != owner) return false;
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 File.WriteAllBytes(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(snapshot));
                 File.Move(path + ".tmp", path, true);
                 return true;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return false; }
         }
 
-        internal static void Recover(Backup snapshot)
+        internal static bool Recover(Backup snapshot, string file)
         {
-            var bars = new Taskbars(snapshot.AllScreens, snapshot.AutoHide);
+            var bars = new Taskbars(snapshot.AllScreens, snapshot.AutoHide, snapshot.Owner, file);
             foreach (var entry in snapshot.Visible)
                 bars.visible[new Bar((nint)entry.Handle, entry.Process)] = true;
-            bars.Restore();
+            return bars.Restore();
+        }
+
+        internal bool DeleteOwnedBackup()
+        {
+            try
+            {
+                if (ReadBackup(path) is not { } current) return true;
+                if (current.Owner != owner) return false;
+                File.Delete(path);
+                return ReadBackup(path) == null;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return false; }
         }
 
         private static IEnumerable<Bar> Enumerate(bool includeSecondary)
@@ -170,13 +226,15 @@ internal sealed class TaskbarLease : IDisposable
             return (SHAppBarMessage(4, ref data) & 1) != 0;
         }
 
-        internal static Taskbars? Capture(bool all)
+        internal static Taskbars? Capture(bool all, Guid owner)
         {
             if (AutoHide() is not bool initial) return null;
-            var snapshot = new Taskbars(all, initial);
-            foreach (var bar in Enumerate(all)) snapshot.visible[bar] = IsWindowVisible(bar.Handle);
+            var snapshot = new Taskbars(all, initial, owner, RecoveryFile);
+            foreach (var bar in Enumerate(all)) snapshot.RememberInitial(bar, IsWindowVisible(bar.Handle));
             return snapshot.visible.Count == 0 ? null : snapshot;
         }
+
+        internal void RememberInitial(Bar bar, bool shown) => visible[bar] = shown;
 
         internal bool Hide()
         {
@@ -193,19 +251,27 @@ internal sealed class TaskbarLease : IDisposable
             return false;
         }
 
+        // A bar which was already hidden at capture is not ours. A new bar
+        // may exist before its first ShowWindow; defer tracking until then.
+        internal BarAction TrackVisible(Bar bar, bool shown)
+        {
+            if (!shown) return BarAction.Ignore;
+            if (visible.TryGetValue(bar, out bool original)) return original ? BarAction.Hide : BarAction.Ignore;
+            visible.Add(bar, true);
+            if (Save()) return BarAction.Hide;
+            visible.Remove(bar);
+            return BarAction.Retry;
+        }
+
         private bool HideVisible()
         {
             bool any = false, hidden = true;
             foreach (var bar in Enumerate(all))
             {
                 any = true;
-                bool shown = IsWindowVisible(bar.Handle);
-                if (visible.TryAdd(bar, shown) && shown && !Save())
-                {
-                    visible.Remove(bar);
-                    return false;
-                }
-                if (!shown || !visible[bar]) continue;
+                var action = TrackVisible(bar, IsWindowVisible(bar.Handle));
+                if (action == BarAction.Ignore) continue;
+                if (action == BarAction.Retry) return false;
                 ShowWindowAsync(bar.Handle, 0); // SW_HIDE
                 hidden = false;
             }
@@ -219,7 +285,7 @@ internal sealed class TaskbarLease : IDisposable
             HideVisible();
         }
 
-        internal void Restore()
+        internal bool Restore()
         {
             // Resolve the handles again. Never operate on recycled HWNDs or
             // make a bar visible if it was already hidden on entry.
@@ -234,16 +300,12 @@ internal sealed class TaskbarLease : IDisposable
                 }
                 if (AutoHide() is bool active)
                 {
-                    if (active != autoHide) pending |= AutoHide(autoHide) != autoHide;
-                    if (!pending)
-                    {
-                        try { File.Delete(RecoveryFile); }
-                        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-                        return;
-                    }
+                    if (active != autoHide) AutoHide(autoHide);
+                    else if (!pending) return DeleteOwnedBackup();
                 }
                 Thread.Sleep(100);
             }
+            return false;
         }
     }
 }

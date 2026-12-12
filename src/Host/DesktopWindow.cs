@@ -129,7 +129,7 @@ internal sealed partial class PreviewWindow
             {
                 var owner = session;
                 session = null;
-                BeginInvoke(new Action(() => owner.Change(Command.DesktopMode, null)));
+                owner.SurfaceFailed(this);
             }
         }
     }

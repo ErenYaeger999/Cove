@@ -13,6 +13,7 @@ internal sealed partial class DesktopSession : ApplicationContext
     private readonly EventWaitHandle trayOpen = new(false, EventResetMode.AutoReset, Instance + ".Tray");
     private readonly EventWaitHandle restore = new(false, EventResetMode.AutoReset, Instance + ".Restore");
     private readonly RegisteredWaitHandle settingsWatch, controlsWatch, restoreWatch, trayWatch;
+    private readonly CancellationTokenSource shutdown = new();
     internal SystemTray? SystemTray { get; private set; }
     private readonly List<PreviewWindow> windows = [];
     private readonly TaskbarLease taskbar = new();
@@ -23,32 +24,35 @@ internal sealed partial class DesktopSession : ApplicationContext
     private readonly Control dispatcher = new();
     private readonly Icon icon;
     private DesktopOptions options;
-    private bool rebuilding, exiting;
+    private bool rebuilding, exiting, disposed;
     [DllImport("user32.dll")] private static extern bool DestroyIcon(nint icon);
 
-    internal static void Run(string? mode)
+    internal static int Run(string? mode)
     {
         using var mutex = new Mutex(true, Instance, out bool fresh);
         if (!fresh)
         {
+            if (mode is "--restore-taskbar" or "--quit")
+                return SessionControl.Report(SessionControl.Request(SessionControl.Name, mode == "--quit").GetAwaiter().GetResult());
             if (mode != "--startup" && EventWaitHandle.TryOpenExisting(
-                Instance + (mode switch { "--controls" => ".Controls", "--tray" => ".Tray", "--restore-taskbar" => ".Restore", _ => ".Settings" }), out var signal))
+                Instance + (mode switch { "--controls" => ".Controls", "--tray" => ".Tray", _ => ".Settings" }), out var signal))
             {
                 using (signal) signal.Set();
             }
-            return;
+            return 0;
         }
         try
         {
-            TaskbarLease.Recover();
+            if (mode == "--quit")
+                return SessionControl.Report(TaskbarLease.Released() ? SessionControl.Result.Success : SessionControl.Result.RestoreFailed);
             if (mode == "--restore-taskbar")
-            {
-                var stored = DesktopOptions.Read(DesktopOptions.Location);
-                if (stored.HideTaskbar) (stored with { HideTaskbar = false }).Write(DesktopOptions.Location);
-                return;
-            }
+                return SessionControl.Report(SessionControl.RestoreTaskbar(TaskbarLease.Recover, DesktopOptions.Location));
+            bool recovered = TaskbarLease.Recover();
+            if (!FirstRun.TryBegin(ref mode)) return 0;
             using var app = new DesktopSession(mode);
+            if (!recovered) app.Warning("未能确认上次的任务栏状态已恢复，请检查恢复记录。");
             Application.Run(app);
+            return 0;
         }
         finally { mutex.ReleaseMutex(); }
     }
@@ -89,14 +93,25 @@ internal sealed partial class DesktopSession : ApplicationContext
         settingsWatch = Watch(activate, Command.Settings);
         controlsWatch = Watch(controls, Command.Network);
         trayWatch = Watch(trayOpen, Command.Tray);
-        restoreWatch = ThreadPool.RegisterWaitForSingleObject(restore, (_, _) => Post(() =>
-        {
-            if (options.HideTaskbar) Change(Command.TaskbarHide, null);
-        }), null, -1, false);
+        // Continue to accept the old signal from earlier portable builds.
+        restoreWatch = ThreadPool.RegisterWaitForSingleObject(restore, (_, _) => Post(() => RestoreTaskbar()), null, -1, false);
+        Post(() => _ = SessionControl.Listen(SessionControl.Name, RestoreTaskbar, ExitThread, shutdown.Token));
         UpdateLease();
         Rebuild();
         if (mode == "--controls") Post(() => Open(Command.Network));
         if (mode == "--tray") Post(() => Open(Command.Tray));
+    }
+
+    private SessionControl.Result RestoreTaskbar()
+    {
+        bool rebuild = options.Desktop && (options.HideTaskbar || SystemTray != null);
+        options = options with { HideTaskbar = false };
+        StopSystemTray();
+        var result = SessionControl.RestoreTaskbar(() => taskbar.Release() && TaskbarLease.Recover(), DesktopOptions.Location);
+        if (rebuild) Rebuild();
+        else foreach (var window in windows) window.UpdateOptions(options, false);
+        if (result != SessionControl.Result.Success) Warning("任务栏恢复或偏好保存失败，请检查 Windows 任务栏和配置。");
+        return result;
     }
 
     private void UpdateLease()
@@ -104,13 +119,13 @@ internal sealed partial class DesktopSession : ApplicationContext
         if (!options.Desktop || !options.HideTaskbar)
         {
             StopSystemTray();
-            taskbar.Dispose();
+            if (!taskbar.Release()) Warning("未能确认系统任务栏已恢复，请稍后再试。");
         }
         else if (!taskbar.Acquire(options.AllScreens))
         {
             StopSystemTray();
             options = options with { HideTaskbar = false };
-            Warning("未能确认恢复机制或自动隐藏状态，已保留系统任务栏。");
+            Warning("未能确认恢复机制或自动隐藏状态，已停止接管任务栏。");
         }
     }
 
@@ -164,10 +179,11 @@ internal sealed partial class DesktopSession : ApplicationContext
                 {
                     if (!options.HideTaskbar) return;
                     StopSystemTray();
-                    taskbar.Dispose();
+                    bool restored = taskbar.Release();
                     options = options with { HideTaskbar = false };
                     Rebuild();
-                    Warning("未能启动托盘，已为本次运行恢复 Windows 任务栏。");
+                    Warning(restored ? "未能启动托盘，已为本次运行恢复 Windows 任务栏。"
+                        : "未能启动托盘，任务栏恢复尚未确认。请运行 Cove.exe --restore-taskbar 重试。");
                 });
             foreach (var screen in layout)
             {
@@ -202,6 +218,17 @@ internal sealed partial class DesktopSession : ApplicationContext
         owner?.OpenFromTray(command);
     }
 
+    internal static DesktopOptions FallbackOptions(DesktopOptions current, bool belongsToLayout) =>
+        current.Desktop && belongsToLayout ? current with { Desktop = false } : current;
+
+    internal void SurfaceFailed(PreviewWindow window) => Post(() =>
+    {
+        // Multiple displays may fail the same frame. Never interpret a second
+        // failure as a request to re-enable the desktop or accept a stale host.
+        var next = FallbackOptions(options, windows.Contains(window));
+        if (next != options) ApplyChange(next, Command.DesktopMode, null);
+    });
+
     internal void Change(Command command, PreviewWindow? source)
     {
         if (command == Command.Exit) { Post(ExitThread); return; }
@@ -219,6 +246,11 @@ internal sealed partial class DesktopSession : ApplicationContext
             Command.StartOnLogin => options with { StartOnLogin = !options.StartOnLogin },
             _ => source?.CaptureOptions(options) ?? options
         };
+        ApplyChange(next, command, source);
+    }
+
+    private void ApplyChange(DesktopOptions next, Command command, PreviewWindow? source)
+    {
         if (next == options) return;
         bool rebuild = next.Desktop != options.Desktop || (next.Desktop &&
             (next.AllScreens != options.AllScreens || next.HideTaskbar != options.HideTaskbar));
@@ -247,6 +279,7 @@ internal sealed partial class DesktopSession : ApplicationContext
     {
         if (exiting) return;
         exiting = true;
+        shutdown.Cancel();
         tray.Visible = false;
         StopSystemTray();
         ClearLayout();
@@ -257,9 +290,12 @@ internal sealed partial class DesktopSession : ApplicationContext
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && !disposed)
         {
+            disposed = true;
             exiting = true;
+            shutdown.Cancel();
+            shutdown.Dispose();
             SystemEvents.DisplaySettingsChanged -= DisplayChanged;
             SystemEvents.PowerModeChanged -= PowerChanged;
             settingsWatch.Unregister(null);

@@ -44,6 +44,20 @@ internal static class DesktopChecks
             "taskbar focus lost underlying occlusion");
         Check(DesktopVisibility.ShellVisibility("Progman", covered) == default(DesktopVisibility) &&
             DesktopVisibility.ShellVisibility("ordinary", covered) == null, "desktop and application focus");
+
+        var other = new Rectangle(0, 0, 2560, 1440);
+        var browser = new Rectangle(120, 120, 760, 600);
+        var dialog = new Rectangle(-800, 300, 450, 280);
+        bool FullOn(Rectangle monitor, params Rectangle[] topToBottom)
+        {
+            var top = topToBottom.FirstOrDefault(rect => DesktopVisibility.IsApplicationOn(monitor, rect, 0, false));
+            return DesktopVisibility.Evaluate(monitor, monitor, top, dock, 44).FullScreen;
+        }
+        Check(FullOn(display, browser, display) && !FullOn(other, browser, display) &&
+            FullOn(display, display, browser), "changing monitors exposed a Dock over full screen");
+        Check(!FullOn(display, browser, dialog, display) && !FullOn(display, browser) &&
+            !DesktopVisibility.IsApplicationOn(display, display, 0, true) &&
+            !DesktopVisibility.IsApplicationOn(display, display, 0x80, false), "covered or inactive full-screen window");
     }
 
     private static void CheckDockGeometry()
@@ -71,6 +85,7 @@ internal static class DesktopChecks
         CheckVisibility();
         CheckDockGeometry();
         CheckEdges();
+        CheckMaintenance();
         Check(!new DesktopOptions().DockAutoHide, "Dock should stay visible by default");
         var data = new DesktopOptions { Desktop = true, Animate = false, SizeMode = 2, DockAutoHide = true };
         string file = Path.Combine(Path.GetTempPath(), "Cove-check-" + Guid.NewGuid().ToString("N") + ".json");
@@ -133,6 +148,61 @@ internal static class DesktopChecks
                 Check(!scene.Options.DockAutoHide && scene.Focused == action, "auto-hide toggle lost keyboard focus");
             }
         }
+    }
+
+    private static void CheckMaintenance()
+    {
+        var initial = new DesktopOptions { Desktop = true, HideTaskbar = true, Zoom = false };
+        var fallback = DesktopSession.FallbackOptions(initial, true);
+        Check(!fallback.Desktop && DesktopSession.FallbackOptions(fallback, true) == fallback &&
+            DesktopSession.FallbackOptions(initial, false) == initial, "duplicate or stale desktop failure");
+        Check(SessionControl.SameExecutable(@"C:\Test\Cove.exe", @"C:\test\Cove.exe") &&
+            !SessionControl.SameExecutable(@"D:\Portable\Cove.exe", @"C:\Test\Cove.exe"), "installer process scope");
+
+        string folder = Path.Combine(Path.GetTempPath(), "Cove-Desktop-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        string config = Path.Combine(folder, "settings.json");
+        try
+        {
+            Check(initial.Write(config), "temporary desktop options");
+            var result = SessionControl.RestoreTaskbar(() => false, config);
+            Check(result == SessionControl.Result.RestoreFailed &&
+                DesktopOptions.Read(config) == (initial with { HideTaskbar = false }), "restore failure or retained preference");
+            Check(SessionControl.RestoreTaskbar(() => true, config) == SessionControl.Result.Success, "repeated restore");
+            Check(initial.Write(config), "reset options");
+            using (File.Open(config, FileMode.Open, FileAccess.Read, FileShare.Read))
+                Check(SessionControl.RestoreTaskbar(() => true, config) == SessionControl.Result.SaveFailed,
+                    "locked settings reported success");
+            File.WriteAllText(config, "{");
+            Check(SessionControl.RestoreTaskbar(() => false, config) == SessionControl.Result.RestoreAndSaveFailed &&
+                File.ReadAllText(config) == "{", "damaged settings were replaced");
+            TaskbarLease.CheckRecovery(folder);
+        }
+        finally
+        {
+            File.Delete(config);
+            File.Delete(config + ".tmp");
+            Directory.Delete(folder);
+        }
+        Task.Run(CheckAcknowledgement).GetAwaiter().GetResult();
+    }
+
+    private static async Task CheckAcknowledgement()
+    {
+        string name = "Cove.SelfTest." + Guid.NewGuid().ToString("N");
+        using var stop = new CancellationTokenSource();
+        int calls = 0;
+        var listener = SessionControl.Listen(name, () => ++calls == 1 ?
+            SessionControl.Result.RestoreFailed : SessionControl.Result.Success, () => throw new InvalidOperationException(), stop.Token);
+        try
+        {
+            Check(await SessionControl.Request(name, false, 2000) == SessionControl.Result.RestoreFailed &&
+                await SessionControl.Request(name, false, 2000) == SessionControl.Result.Success && calls == 2,
+                "recovery request did not return its own result");
+            Check(await SessionControl.Request(name + ".unready", false, 60) == SessionControl.Result.Unavailable,
+                "missing endpoint reported success");
+        }
+        finally { stop.Cancel(); await listener; }
     }
 
     private static void CheckEdges()

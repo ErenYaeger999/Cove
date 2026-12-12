@@ -9,7 +9,7 @@ internal sealed class WelcomeDialog : Form
     private const string Heading = "在桌面上显示程序坞和顶栏";
     private const string Summary = "默认保留当前壁纸和 Windows 任务栏。";
     private const string HoverTip = "鼠标悬停可放大图标。点击右起第二个图标打开设置。";
-    private const string ExitTip = "右键点击程序坞空白处，可退出 Cove 或恢复隐藏的任务栏。";
+    private const string ExitTip = "右键点击设置图标，可退出 Cove 或恢复隐藏的任务栏。";
     private static readonly Color Ink = Color.FromArgb(16, 25, 45);
     private static readonly Color Blue = Color.FromArgb(31, 88, 222);
     private readonly Choice desktop = new("启用桌面", DialogResult.OK, true);

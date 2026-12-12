@@ -10,6 +10,8 @@ internal readonly record struct DesktopVisibility(bool FullScreen, bool DockCove
     [StructLayout(LayoutKind.Sequential)]
     private struct Edges { internal int Left, Top, Right, Bottom; }
     [DllImport("user32")] private static extern nint GetForegroundWindow();
+    private delegate bool VisitWindow(nint window, nint data);
+    [DllImport("user32")] private static extern bool EnumWindows(VisitWindow visit, nint data);
     [DllImport("user32")] private static extern bool IsIconic(nint hwnd);
     [DllImport("user32")] private static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32")] private static extern bool GetWindowRect(nint hwnd, out Edges rect);
@@ -20,6 +22,7 @@ internal readonly record struct DesktopVisibility(bool FullScreen, bool DockCove
     [DllImport("user32")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint process);
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint hwnd, StringBuilder value, int length);
     [DllImport("dwmapi")] private static extern int DwmGetWindowAttribute(nint hwnd, int key, out Edges rect, int size);
+    [DllImport("dwmapi")] private static extern int DwmGetWindowAttribute(nint hwnd, int key, out int value, int size);
     private static bool Covers(Rectangle display, Rectangle bounds) =>
         bounds.Contains(Rectangle.Inflate(display, -2, -2));
 
@@ -45,18 +48,59 @@ internal readonly record struct DesktopVisibility(bool FullScreen, bool DockCove
         _ => null
     };
 
+    private static Rectangle Bounds(nint hwnd)
+    {
+        if (DwmGetWindowAttribute(hwnd, 9, out Edges rect, 16) < 0 && !GetWindowRect(hwnd, out rect)) return Rectangle.Empty;
+        return Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+    }
+
+    internal static bool IsApplicationOn(Rectangle display, Rectangle frame, uint extended, bool cloaked)
+    {
+        const uint transparent = 0x20, tool = 0x80, noActivate = 0x08000000;
+        return !cloaked && (extended & (transparent | tool | noActivate)) == 0 &&
+            frame.Width > 0 && frame.Height > 0 && frame.IntersectsWith(display);
+    }
+
+    // When focus is on another monitor, inspect this display in z-order.
+    // Stop at the first real application, even if it only partially covers a
+    // full-screen window underneath. Never reuse a minimized or cloaked window.
+    private static (nint Window, Rectangle Frame) TopApplication(Rectangle display)
+    {
+        (nint, Rectangle) found = default;
+        var name = new StringBuilder(64);
+        EnumWindows((window, _) =>
+        {
+            if (!IsWindowVisible(window) || IsIconic(window)) return true;
+            GetWindowThreadProcessId(window, out uint pid);
+            if (pid == 0 || pid == Environment.ProcessId || !GetWindowRect(window, out var rect) ||
+                !Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom).IntersectsWith(display)) return true;
+            var frame = Bounds(window);
+            bool cloaked = DwmGetWindowAttribute(window, 14, out int value, sizeof(int)) >= 0 && value != 0;
+            if (!IsApplicationOn(display, frame, GetWindowLongW(window, -20), cloaked)) return true;
+            GetClassName(window, name, name.Capacity);
+            if (ShellVisibility(name.ToString(), default) != null) return true;
+            found = (window, frame);
+            return false;
+        }, 0);
+        return found;
+    }
+
     internal static DesktopVisibility Read(Rectangle display, Rectangle area, Rectangle dock, int headerHeight, DesktopVisibility previous)
     {
         nint hwnd = GetForegroundWindow();
         if (hwnd == 0) return previous;
-        if (IsIconic(hwnd) || !IsWindowVisible(hwnd)) return default;
         GetWindowThreadProcessId(hwnd, out var process);
-        if (process == Environment.ProcessId) return previous;
         var name = new StringBuilder(64);
         GetClassName(hwnd, name, name.Capacity);
-        if (ShellVisibility(name.ToString(), previous) is { } shell) return shell;
-        if (DwmGetWindowAttribute(hwnd, 9, out var rect, 16) < 0 && !GetWindowRect(hwnd, out rect)) return default;
-        var frame = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+        var shell = ShellVisibility(name.ToString(), previous);
+        bool transient = process == Environment.ProcessId || shell.HasValue;
+        if (transient && !previous.FullScreen) return shell ?? previous;
+        var frame = transient || IsIconic(hwnd) || !IsWindowVisible(hwnd) ? Rectangle.Empty : Bounds(hwnd);
+        if (frame.IsEmpty || !display.IntersectsWith(frame))
+        {
+            (hwnd, frame) = TopApplication(display);
+            if (hwnd == 0) return default;
+        }
         if (!Covers(display, frame)) return Evaluate(display, area, frame, dock, headerHeight);
 
         // Map the entire RECT so mirrored windows and negative monitor origins work.
