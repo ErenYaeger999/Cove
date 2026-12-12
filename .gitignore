@@ -1,0 +1,4 @@
+# Preview screenshots can include a personal wallpaper. Keep them local.
+.local/
+bin/
+obj/
