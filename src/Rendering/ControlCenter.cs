@@ -30,8 +30,8 @@ internal sealed partial class Scene
         return true;
     }
 
-    // The closing animation already has its bitmap. Do not retain device names
-    // or track metadata in the scene after dismissing the panel.
+    // The closing animation already has its bitmap. The header has its own
+    // reference to the shared track, independent of this panel's lifetime.
     internal void ForgetQuickDetails() => Details = new();
 
     private void RefreshControls()
@@ -161,6 +161,11 @@ internal sealed partial class Scene
         Command.Network => !Status.Connected ? "网络未连接" : Status.Wireless ? "无线网络已连接" : "有线网络已连接",
         Command.Volume => Status.VolumePercent is int level ? (Status.Muted ? "已静音  " : "音量  ") + level + "%" : "声音设置",
         Command.Clock => "打开日历",
+        Command.Media => headerTrack is not { } t ? "打开快捷设置 · 暂无播放内容" :
+            t.Artist.Length > 0 ? $"{t.Title} · {t.Artist}" : t.Title,
+        Quick.Previous => "上一首",
+        Quick.Play => headerTrack?.Playing == true ? "暂停" : "播放",
+        Quick.Next => "下一首",
         _ => ""
     };
 
@@ -241,7 +246,7 @@ internal sealed partial class Scene
             var (label, action, glyph) = Quick.Item(tile);
             var area = Slot(i);
             float x = area.X, y = area.Y + 27.5f;
-            bool selected = action == Command.SystemInput + (selectedStatus - Command.Input);
+            bool selected = IsStatus(selectedStatus) && action == Command.SystemInput + (selectedStatus - Command.Input);
             var detail = tile switch
             {
                 QuickTile.Network => Status.Connected ? (Status.Wireless ? "Wi-Fi 已连接" : "有线连接") : "未连接",

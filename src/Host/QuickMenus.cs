@@ -9,6 +9,11 @@ internal sealed partial class PreviewWindow
 {
     private bool HandleQuickCommand(Command cmd)
     {
+        if (Scene.IsTransport(cmd))
+        {
+            session?.SendMedia(this, cmd);
+            return true;
+        }
         if (quick == null || !ControlsOpen) return false;
         switch (cmd)
         {
@@ -17,7 +22,6 @@ internal sealed partial class PreviewWindow
             case Quick.Mixer: MixerMenu(); break;
             case Quick.Dim: StepLight(-5); break;
             case Quick.Brighten: StepLight(5); break;
-            case Quick.Previous or Quick.Play or Quick.Next: SendMedia(quick, cmd); break;
             case Command.SystemNetwork: NetworkMenu(); break;
             case Quick.Bluetooth: BluetoothMenu(quick); break;
             case Quick.Display: OpenQuickSettings("display"); break;

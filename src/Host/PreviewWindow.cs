@@ -11,6 +11,8 @@ internal sealed partial class PreviewWindow : Form
     private readonly WallpaperSession wallpaper = new(Wallpaper.SystemPath);
     private int nav = -1;
     private string? pressedApp;
+    private Command pressedCommand;
+    private TrackInfo? pressedTrack;
     private readonly FrameDriver driver;
     private bool Ready => scene.Wall != null;
     private bool Suspended => !Visible || WindowState == FormWindowState.Minimized || resize.Enabled;
@@ -192,7 +194,7 @@ internal sealed partial class PreviewWindow : Form
         state.PointTo(index, e.X / scene.Scale);
         if (before != index) Invalidate(scene.DockDirty);
         var command = scene.Hit(e.Location);
-        HighlightHeader(command);
+        HighlightHeader(e.Y < scene.HeaderDirty.Bottom ? command : Command.None);
         Cursor = scene.VolumeAt(e.Location) != null || scene.BrightnessAt(e.Location) != null ||
             command is not (Command.None or Command.Close) ? Cursors.Hand : Cursors.Default;
     }
@@ -200,7 +202,9 @@ internal sealed partial class PreviewWindow : Form
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        pressedApp = Ready && !Suspended ? scene.GetApp(scene.Hit(e.Location))?.Key : null;
+        pressedCommand = Ready && !Suspended ? scene.Hit(e.Location) : Command.None;
+        pressedApp = scene.GetApp(pressedCommand)?.Key;
+        pressedTrack = Scene.IsTransport(pressedCommand) ? session?.CurrentTrack : null;
         if (e.Button != MouseButtons.Left || !Ready || Suspended || scene.VolumeAt(e.Location) is not int level) return;
         Capture = true;
         draggingVolume = true;
@@ -240,6 +244,14 @@ internal sealed partial class PreviewWindow : Form
         // Avoid launching a different target if an application closes mid-click.
         var hit = scene.Hit(e.Location);
         if (pressedApp != scene.GetApp(hit)?.Key) return;
+        if (Scene.IsTransport(hit) || Scene.IsTransport(pressedCommand))
+        {
+            var track = pressedTrack;
+            pressedTrack = null;
+            if (hit != pressedCommand || !ReferenceEquals(track, session?.CurrentTrack)) return;
+            if (e.Button == MouseButtons.Left) Run(hit);
+            return;
+        }
         if (e.Button == MouseButtons.Right)
         {
             if (scene.GetApp(hit) is { } app) { ShowAppMenu(app, e.Location); return; }
@@ -308,7 +320,7 @@ internal sealed partial class PreviewWindow : Form
             scene.Act(cmd);
             SyncQuickControls();
             if (cmd is >= Command.Clear and <= Command.MenuBar) session?.Change(cmd, this);
-            if (Scene.IsStatus(cmd) || cmd == Command.Clock || hadPanel) Invalidate(scene.HeaderDirty);
+            if (Scene.IsStatus(cmd) || cmd is Command.Clock or Command.Media || hadPanel) Invalidate(scene.HeaderDirty);
             ArmMinute();
             if (hadPanel) Invalidate(oldArea);
             if (scene.HasPanel && scene.State.Reveal.Value > 0) Invalidate(scene.PanelDirty);

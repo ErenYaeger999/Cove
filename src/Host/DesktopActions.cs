@@ -100,10 +100,11 @@ internal sealed partial class PreviewWindow
         if (scene.State.Panel == Pane.Controls) Redraw(Rectangle.Union(old, scene.PanelDirty));
     }
 
-    private void HighlightHeader(Command cmd)
+    private void HighlightHeader(Command cmd, bool refresh = false)
     {
-        var value = Scene.IsStatus(cmd) || cmd == Command.Clock ? cmd : Command.None;
-        if (value == scene.Highlight) return;
+        var value = Scene.IsStatus(cmd) || cmd is Command.Clock or Command.Media || Scene.IsTransport(cmd)
+            ? cmd : Command.None;
+        if (value == scene.Highlight && !refresh) return;
         scene.Highlight = value;
         hint.SetToolTip(this, scene.StatusText(value));
         Invalidate(scene.HeaderDirty);

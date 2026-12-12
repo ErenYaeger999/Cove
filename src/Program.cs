@@ -23,6 +23,7 @@ internal static class Program
                     DesktopChecks.Run();
                     DockChecks.Run();
                     QuickChecks.Run();
+                    HeaderMediaChecks.Run();
                     PreviewChecks.Run();
                     Console.WriteLine("Cove checks passed.");
                     break;

@@ -8,14 +8,12 @@ internal sealed partial class PreviewWindow
     // display changes or shutdown can never paint into the next panel.
     private sealed class QuickSession
     {
-        internal readonly LocalMedia Media = new();
         internal OutputDevice[] Outputs = [];
         internal string[] BluetoothDevices = [];
-        internal bool ReadingAudio, ReadingMedia, SendingMedia, ReadingBluetooth, ReadingLight, WritingLight;
+        internal bool ReadingAudio, ReadingBluetooth, ReadingLight, WritingLight;
         internal Func<int, bool>? WriteLight;
         internal string? Display;
         internal int? PendingLight;
-        internal int Tick;
     }
 
     private QuickSession? quick;
@@ -34,6 +32,7 @@ internal sealed partial class PreviewWindow
                 quickTimer?.Stop();
                 quick = null;
                 scene.ForgetQuickDetails();
+                session?.SyncMedia();
                 if (draggingLight) { draggingLight = false; Capture = false; }
             }
             return;
@@ -41,13 +40,11 @@ internal sealed partial class PreviewWindow
         if (quick != null) return;
         if (quickTimer == null)
         {
-            quickTimer = new Timer { Interval = 2500 };
+            quickTimer = new Timer { Interval = 10000 };
             quickTimer.Tick += (_, _) =>
             {
                 if (!ControlsOpen || quick == null) { SyncQuickControls(); return; }
                 if (Suspended) return;
-                RefreshMedia(quick);
-                if (++quick.Tick % 4 != 0) return;
                 UpdateQuick(scene.Details, Quick.Load());
                 RefreshOutputs(quick);
                 RefreshBluetooth(quick);
@@ -66,9 +63,9 @@ internal sealed partial class PreviewWindow
             };
         }
         quick = new QuickSession();
-        UpdateQuick(new(), Quick.Load());
+        UpdateQuick(new(Track: session?.CurrentTrack), Quick.Load());
         quickTimer.Start();
-        RefreshMedia(quick);
+        session?.SyncMedia();
         RefreshOutputs(quick);
         RefreshBluetooth(quick);
         RefreshLight(quick);
@@ -107,26 +104,6 @@ internal sealed partial class PreviewWindow
         s.BluetoothDevices = enabled == true ? await Task.Run(QuickDevices.ConnectedBluetooth) : [];
         s.ReadingBluetooth = false;
         if (Current(s)) UpdateQuick(scene.Details with { BluetoothDevice = s.BluetoothDevices.FirstOrDefault() });
-    }
-
-    private async void RefreshMedia(QuickSession s)
-    {
-        if (s.ReadingMedia || s.SendingMedia) return;
-        s.ReadingMedia = true;
-        var track = await s.Media.Read();
-        s.ReadingMedia = false;
-        if (Current(s) && !s.SendingMedia) UpdateQuick(scene.Details with { Track = track });
-    }
-
-    private async void SendMedia(QuickSession s, Command cmd)
-    {
-        if (s.SendingMedia) return;
-        s.SendingMedia = true;
-        bool ok = await s.Media.Send(cmd);
-        s.SendingMedia = false;
-        if (!Current(s)) return;
-        if (!ok) Notice("播放器未响应，请在播放器中检查。");
-        RefreshMedia(s);
     }
 
     private async void RefreshLight(QuickSession s)

@@ -221,10 +221,11 @@ internal sealed partial class PreviewWindow
         if ((m.Msg == 0x18 && m.WParam == 0) || (m.Msg == 5 && m.WParam == 1))
             backdrop?.Hide(); // WM_SHOWWINDOW / SIZE_MINIMIZED
         if (m.Msg == 0x18 && m.WParam != 0) Invalidate();
-        if (m.Msg == 0x21 && !scene.HasPanel) // WM_MOUSEACTIVATE
+        if (m.Msg == 0x21) // WM_MOUSEACTIVATE
         {
-            var hit = scene.Hit(PointToClient(Cursor.Position));
-            if (hit >= Command.App)
+            var p = PointToClient(Cursor.Position);
+            var hit = scene.Hit(p);
+            if ((!scene.HasPanel && hit >= Command.App) || (p.Y < scene.HeaderDirty.Bottom && Scene.IsTransport(hit)))
             {
                 m.Result = 3; // MA_NOACTIVATE: leave the currently active app identifiable.
                 return true;

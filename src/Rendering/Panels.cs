@@ -31,7 +31,7 @@ internal sealed partial class Scene
         else switch (command)
             {
                 case Command.Close: State.Show(Pane.None); break;
-                case Command.Input or Command.Power or Command.Volume or Command.Network:
+                case Command.Input or Command.Power or Command.Volume or Command.Network or Command.Media:
                     if (State.Panel != Pane.Controls || command == selectedStatus || State.Reveal.Target == 0)
                         State.Show(Pane.Controls);
                     selectedStatus = command;
@@ -86,9 +86,10 @@ internal sealed partial class Scene
     internal Command Hit(Point pixel)
     {
         float x = pixel.X / Scale, y = pixel.Y / Scale;
-        if (State.MenuBar && HeaderReveal.Value == 1 && y < HeaderHeight)
+        if (State.MenuBar && HeaderReveal.Value == 1 && y >= 0 && y < HeaderHeight)
         {
             if (x >= 12 && x < 104) return Command.About;
+            if (MediaStrip.Contains(x, y)) return MediaHit(x);
             for (Command cmd = Command.Input; cmd <= Command.Clock; cmd++) if (Hotspot(cmd).Contains(x, y)) return cmd;
         }
         int icon = DockReveal.Value == 1 ? State.IndexAt(x, y) : -1;

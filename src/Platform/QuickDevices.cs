@@ -4,7 +4,6 @@ using Windows.Devices.Bluetooth;
 using Windows.Devices.Enumeration;
 using Windows.Devices.Radios;
 using Windows.Media.Devices;
-using Windows.Media.Control;
 
 namespace Cove;
 
@@ -169,61 +168,5 @@ internal sealed record PanelLight(string Instance, int Level)
             if (service != null) Marshal.ReleaseComObject(service);
             if (locator != null) Marshal.ReleaseComObject(locator);
         }
-    }
-}
-
-// One instance per open control centre. It retains only the displayed session,
-// so a click cannot start playback in an unrelated player after focus changes.
-internal sealed class LocalMedia
-{
-    private GlobalSystemMediaTransportControlsSessionManager? manager;
-    private GlobalSystemMediaTransportControlsSession? session;
-
-    internal async Task<TrackInfo?> Read()
-    {
-        try
-        {
-            manager ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-            var current = manager.GetCurrentSession();
-            if (current == null) { session = null; return null; }
-            var info = current.GetPlaybackInfo();
-            var buttons = info.Controls;
-            var properties = await current.TryGetMediaPropertiesAsync();
-            bool playing = info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-            string title = Clean(properties?.Title);
-            session = current;
-            return new(title.Length > 0 ? title : "媒体播放", Clean(properties?.Artist), playing,
-                buttons.IsPreviousEnabled, buttons.IsPlayPauseToggleEnabled ||
-                (playing ? buttons.IsPauseEnabled : buttons.IsPlayEnabled), buttons.IsNextEnabled);
-        }
-        catch (Exception) { session = null; manager = null; return null; }
-    }
-
-    private static string Clean(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return "";
-        return text[..Math.Min(180, text.Length)].Replace('\n', ' ').Replace('\r', ' ').Trim();
-    }
-
-    internal async Task<bool> Send(Command action)
-    {
-        var current = session;
-        if (current == null) return false;
-        try
-        {
-            var info = current.GetPlaybackInfo();
-            var buttons = info.Controls;
-            return action switch
-            {
-                Quick.Previous when buttons.IsPreviousEnabled => await current.TrySkipPreviousAsync(),
-                Quick.Next when buttons.IsNextEnabled => await current.TrySkipNextAsync(),
-                Quick.Play when buttons.IsPlayPauseToggleEnabled => await current.TryTogglePlayPauseAsync(),
-                Quick.Play when info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing =>
-                    buttons.IsPauseEnabled && await current.TryPauseAsync(),
-                Quick.Play => buttons.IsPlayEnabled && await current.TryPlayAsync(),
-                _ => false
-            };
-        }
-        catch (Exception) { return false; }
     }
 }

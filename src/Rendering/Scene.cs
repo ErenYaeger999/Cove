@@ -192,6 +192,7 @@ internal sealed partial class Scene : IDisposable
         Color left = darkLeft ? Ink : Color.White, right = darkRight ? Ink : Color.White;
         Logo(g, 19, 7, 21, left);
         Text(g, "Cove", 45, 17, 15, left, true);
+        DrawHeaderMedia(g);
         DrawStatus(g, right);
     }
 

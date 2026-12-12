@@ -1,6 +1,6 @@
 # Cove 架构与设计决策
 
-当前基线为 [`0.3.0-preview.3`](../Directory.Build.props)，面向 Windows 11 x64。独立桌面模式将程序坞和顶栏绘制到每个目标显示器的透明窗口，窗口预览模式保留带壁纸的普通窗口。两种模式共用应用分组、系统状态、交互与玻璃轮廓。Windows 仍管理原任务栏和固定项。
+当前基线为 [`0.3.0-preview.4`](../Directory.Build.props)，面向 Windows 11 x64。独立桌面模式将程序坞和顶栏绘制到每个目标显示器的透明窗口，窗口预览模式保留带壁纸的普通窗口。两种模式共用应用分组、系统状态、交互与玻璃轮廓。Windows 仍管理原任务栏和固定项。
 
 ## 代码边界
 
@@ -20,7 +20,9 @@ flowchart TD
     Group --> Extract["AppArtwork / 提取新增图标"]
     Extract -->|分组与新增图标| Host
     Host <--> Status["SystemStatus / 网络、电源、键盘与 Core Audio"]
-    Host <--> Quick["QuickControls / 输出设备、混音、蓝牙、亮度与媒体"]
+    Host <--> Quick["QuickControls / 输出设备、混音、蓝牙、亮度"]
+    Host <--> Media["MediaControls / 顶栏与控制中心共享当前媒体会话"]
+    Media <--> LocalMedia["LocalMedia / Windows 媒体通知与控制"]
     Host --> Cards["DockPreview / DWM 窗口缩略图"]
     Host --> Clock["Platform / FrameDriver"]
     Clock -->|动画步进| Host
@@ -90,7 +92,11 @@ Windows Forms 提供窗口和消息泵，WPF 的图像接口负责调用 WIC，�
 
 只要启用了顶栏或打开了「快捷设置」，每 5 秒补查基础状态。自动避让不关闭此项检查。快照未变就不重绘。最小化或调整窗口大小时暂停这一定时器，固定项订阅仍在。
 
-[QuickControls](../src/Host/QuickControls.cs) 在打开面板时读取设备和媒体状态。面板打开期间每 2.5 秒刷新媒体，每四次再刷新布局、输出设备和按需查询的蓝牙状态。亮度在展开或换屏时重新读取，不定时查询外屏亮度。面板关闭后停止这组定时刷新，过期的异步结果不会更新下一次打开的面板。[QuickMenus](../src/Host/QuickMenus.cs) 处理入口编辑、设备选择和系统设置跳转。
+[QuickControls](../src/Host/QuickControls.cs) 在打开面板时读取设备状态。面板打开期间每 10 秒刷新布局、输出设备和按需查询的蓝牙状态。亮度在展开或换屏时重新读取，不定时查询外屏亮度。面板关闭后停止这组定时刷新，过期的异步结果不会更新下一次打开的面板。[QuickMenus](../src/Host/QuickMenus.cs) 处理入口编辑、设备选择和系统设置跳转。
+
+[MediaControls](../src/Host/MediaControls.cs) 在各屏顶栏和快捷设置间共享一个 [LocalMedia](../src/Platform/LocalMedia.cs) 实例。它订阅 Windows 当前会话、会话列表、曲目信息和播放状态变化，将连续通知合并到 UI 线程。正常由事件触发更新，缺失通知时有会话每 12 秒、无会话每 30 秒复核一次。界面内容变化时才刷新媒体区域。关闭顶栏并收起所有快捷设置后解除订阅。曲名和艺人信息只在内存中使用。
+
+读取和发送命令串行执行。鼠标按下时记录曲目快照和命令，松开时校验两者。发送前再次校验系统会话、可用操作和播放状态，优先使用明确的播放或暂停指令。若目标已经改变则放弃本次操作。不会发送影响其他播放器的全局模拟按键。
 
 | 快捷设置 | 实现与限制 |
 | --- | --- |

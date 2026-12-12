@@ -60,6 +60,7 @@ internal sealed partial class DesktopSession : ApplicationContext
             StartOnLogin = DesktopOptions.StartupConfigured()
         };
         _ = dispatcher.Handle;
+        mediaTimer.Tick += (_, _) => ReadMedia();
         Composition.EffectsChanged += () => Post(() =>
         {
             foreach (var window in windows) window.SyncBackdrop();
@@ -143,7 +144,9 @@ internal sealed partial class DesktopSession : ApplicationContext
                 window.FormClosed += (_, _) => { if (!rebuilding && !exiting) Post(ExitThread); };
                 windows.Add(window);
                 window.Show();
+                window.ReceiveMedia(CurrentTrack);
             }
+            SyncMedia();
             if (reopen) Open(Command.Desktop);
             if (options.Desktop) CheckDisplays();
         }
@@ -196,6 +199,7 @@ internal sealed partial class DesktopSession : ApplicationContext
         else
         {
             foreach (var window in windows) window.UpdateOptions(options, reload && window != source);
+            if (command == Command.MenuBar) SyncMedia();
             if (resize && options.Desktop) Post(() =>
             {
                 // Explorer can publish the secondary monitor's new work area
@@ -225,6 +229,9 @@ internal sealed partial class DesktopSession : ApplicationContext
             SystemEvents.DisplaySettingsChanged -= DisplayChanged;
             SystemEvents.PowerModeChanged -= PowerChanged;
             settingsWatch.Unregister(null);
+            mediaTimer.Dispose();
+            media?.Dispose();
+            media = null;
             controlsWatch.Unregister(null);
             restoreWatch.Unregister(null);
             activate.Dispose();
