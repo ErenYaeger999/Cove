@@ -9,13 +9,34 @@ namespace Cove;
 
 internal sealed record OutputDevice(string Name, string Id, bool Selected);
 
+// UI-thread state. An endpoint notification during enumeration invalidates the
+// in-flight result. Any number of notifications requires only one more read.
+internal sealed class OutputRefresh
+{
+    internal bool Reading { get; private set; }
+    private bool repeat;
+    internal bool Begin()
+    {
+        if (Reading) { repeat = true; return false; }
+        Reading = true;
+        return true;
+    }
+
+    internal bool Complete()
+    {
+        Reading = repeat;
+        repeat = false;
+        return !Reading;
+    }
+}
+
 internal static class QuickDevices
 {
     // Windows exposes the same render endpoint as an MMDevice id and a WinRT interface path.
-    internal static string? EndpointId(string path)
+    internal static string? EndpointId(string? path)
     {
         const string prefix = @"\\?\SWD#MMDEVAPI#";
-        if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
+        if (path == null || !path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
         int end = path.IndexOf('#', prefix.Length);
         return end > prefix.Length ? path[prefix.Length..end] : null;
     }
@@ -24,8 +45,8 @@ internal static class QuickDevices
     {
         try
         {
-            var selected = MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default);
             var devices = await DeviceInformation.FindAllAsync(DeviceClass.AudioRender);
+            var selected = MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default);
             return devices.Where(d => d.IsEnabled && EndpointId(d.Id) != null)
                 .Select(d => new OutputDevice(d.Name, EndpointId(d.Id)!,
                     d.Id.Equals(selected, StringComparison.OrdinalIgnoreCase))).ToArray();
@@ -33,19 +54,23 @@ internal static class QuickDevices
         catch (Exception) { return []; } // No device, service unavailable or policy restriction.
     }
 
+    internal static bool AlreadyDefault(OutputDevice device, string? current) =>
+        string.Equals(EndpointId(current), device.Id, StringComparison.OrdinalIgnoreCase);
+
     // IPolicyConfig is not a supported public contract. The UI also offers Windows
     // sound settings and never writes the communications role.
     internal static bool SelectOutput(OutputDevice device)
     {
-        if (device.Selected) return true;
         IPolicyConfig? config = null;
         try
         {
+            if (AlreadyDefault(device, MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default))) return true;
             config = (IPolicyConfig)new PolicyConfigClient();
             return config.SetDefaultEndpoint(device.Id, 0) >= 0 &&
                    config.SetDefaultEndpoint(device.Id, 1) >= 0;
         }
-        catch (Exception e) when (e is COMException or InvalidCastException or UnauthorizedAccessException) { return false; }
+        catch (Exception e) when (e is COMException or InvalidCastException or UnauthorizedAccessException or InvalidOperationException)
+        { return false; }
         finally { if (config != null) Marshal.ReleaseComObject(config); }
     }
 

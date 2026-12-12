@@ -129,11 +129,11 @@ internal sealed partial class PreviewWindow
     private void OutputMenu(QuickSession s)
     {
         var menu = new ContextMenuStrip();
-        if (s.Outputs.Length == 0) menu.Items.Add(s.ReadingAudio ? "正在读取输出设备…" : "未检测到输出设备").Enabled = false;
+        if (s.Outputs.Length == 0) menu.Items.Add(s.Audio.Reading ? "正在读取输出设备…" : "未检测到输出设备").Enabled = false;
         foreach (var output in s.Outputs)
             menu.Items.Add(new ToolStripMenuItem(MenuText(output.Name), null, async (_, _) =>
             {
-                if (output.Selected || !Current(s)) return;
+                if (!Current(s)) return;
                 bool changed = await Task.Run(() => QuickDevices.SelectOutput(output));
                 if (!Current(s)) return;
                 if (!changed) Notice("无法切换默认输出，请使用声音设置。");

@@ -19,7 +19,10 @@ internal sealed partial class Scene
     private bool Overflow => live && DockSlots.Length + 3 > State.Count;
     private int VisibleApps => State.Count - (Overflow ? 4 : 3);
 
-    internal void SetApps(DockApp[] apps, Dictionary<string, Bitmap> images)
+    internal bool DockMenuAt(Point pixel) => DockReveal.Value == 1 &&
+        (DockSurface.Contains(pixel) || State.IndexAt(pixel.X / Scale, pixel.Y / Scale) >= 0);
+
+    internal (Rectangle Dock, Rectangle Panel) SetApps(DockApp[] apps, Dictionary<string, Bitmap> images)
     {
         live = true;
         foreach (var key in appIcons.Keys.ToArray())
@@ -36,20 +39,35 @@ internal sealed partial class Scene
         slotCommands = DockSlots.Select((a, i) => Command.App + (a.IsGroup ? apps.Length + i : indices[a.Key])).ToArray();
         Attention.RemoveWhere(hwnd => !apps.Any(a => a.Windows.Any(w => w.Handle == hwnd && !w.Active)));
         appPage = Math.Min(appPage, PageCount - 1);
-        if (Wall == null) return;
+        if (Wall == null) return default;
+        var oldDock = DockDirty;
         int count = State.Count;
         LayoutApps();
-        if (count != State.Count)
+        bool moved = count != State.Count;
+        if (moved)
         {
-            InvalidateMaterial();
-            if (HasPanel) PreparePanel(State.Panel, State.Selected);
-            else PreparePanel(settingsPage, State.SettingsIndex);
+            plate?.Dispose();
+            plate = null;
+            // Only preview mode bakes the wallpaper at the settings anchor.
+            // Desktop coating and both top panels are independent of Dock size.
+            if (!Options.Desktop)
+            {
+                settingsGlass?.Dispose();
+                settingsGlass = null;
+            }
         }
-        if (builtPane == Pane.Apps)
+        var panelDamage = Rectangle.Empty;
+        if (builtPane == Pane.Apps || (moved && !FromTop))
         {
-            ResetPanel();
-            if (State.Panel == Pane.Apps) PreparePanel(Pane.Apps, 0);
+            if (HasPanel)
+            {
+                panelDamage = PanelDirty;
+                PreparePanel(State.Panel, State.Selected, dockChanged: true);
+                panelDamage = Rectangle.Union(panelDamage, PanelDirty);
+            }
+            else ResetPanel();
         }
+        return (Rectangle.Union(oldDock, DockDirty), panelDamage);
     }
 
     private void LayoutApps()

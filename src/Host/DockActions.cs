@@ -177,9 +177,7 @@ internal sealed partial class PreviewWindow
             host.nav = -1;
             host.CloseDockPreview();
             host.CancelDockDrag();
-            var old = host.scene.DockDirty;
-            host.scene.SetApps(host.scene.Apps, []);
-            host.Redraw(Rectangle.Union(old, host.scene.DockDirty));
+            host.UpdateDockApps(host.scene.Apps, []);
         }
     }
 

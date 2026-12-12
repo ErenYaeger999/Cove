@@ -156,6 +156,22 @@ internal static class PreviewChecks
         scene.Act(Command.Settings);
         Expect(s.Panel == Pane.Wallpaper && !s.Moving, "Hidden header blocked access.");
         CheckDesktop();
+        CheckClickTargets();
+        Scene.CheckDockDamage();
+    }
+
+    private static void CheckClickTargets()
+    {
+        foreach (var command in new[] { Command.Zoom, Command.StartOnLogin, Command.TaskbarHide, Command.Exit })
+        {
+            var pane = command == Command.Zoom ? Pane.Appearance : Pane.Desktop;
+            bool Accept(Command down, Command up, Pane release, MouseButtons button = MouseButtons.Left) =>
+                PreviewWindow.SameTarget(button, MouseButtons.Left, pane, release, down, up);
+            Expect(Accept(command, command, pane) && !Accept(Command.None, command, pane) &&
+                !Accept(command, Command.None, pane) && !Accept(command, command, Pane.None) &&
+                !Accept(command, command, pane, MouseButtons.None) && !Accept(command, command, pane, MouseButtons.Right),
+                $"An unrelated release triggered {command}.");
+        }
     }
 
     private static void CheckDesktop()

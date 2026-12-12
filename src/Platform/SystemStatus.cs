@@ -21,6 +21,8 @@ internal sealed partial class SystemStatus : IDisposable
     private IAudioEndpointVolume? outputVolume;
     private readonly AudioChanges audioChanges;
     private volatile bool refreshOutput = true;
+    private int outputRevision;
+    internal int OutputRevision => Volatile.Read(ref outputRevision);
     private bool deviceNotifications, volumeNotifications;
 
     internal SystemStatus(Action changed)
@@ -173,7 +175,7 @@ internal sealed partial class SystemStatus : IDisposable
     {
         if (changed is null) return false;
         IMMDevice? output = null;
-        bool success = false;
+        bool success = false, awaitingEndpoint = false;
         try
         {
             if (devices == null)
@@ -185,8 +187,15 @@ internal sealed partial class SystemStatus : IDisposable
             {
                 refreshOutput = false;
                 ReleaseOutput();
-                if (devices.GetDefaultAudioEndpoint(0, 0, out output) < 0 || output == null)
-                    return false; // eRender, eConsole
+                int hr = devices.GetDefaultAudioEndpoint(0, 0, out output); // eRender, eConsole
+                if (hr < 0 || output == null)
+                {
+                    // With no render device, retain the enumerator subscription
+                    // so reconnecting the only headset still wakes the panel.
+                    const int NotFound = unchecked((int)0x80070490);
+                    awaitingEndpoint = deviceNotifications && hr == NotFound;
+                    return false;
+                }
                 Guid iid = typeof(IAudioEndpointVolume).GUID;
                 if (output.Activate(ref iid, 23, 0, out object raw) < 0 || raw == null)
                     return false; // CLSCTX_ALL
@@ -203,7 +212,7 @@ internal sealed partial class SystemStatus : IDisposable
         finally
         {
             if (output != null) Marshal.ReleaseComObject(output);
-            if (!success) ReleaseAudio();
+            if (!success && !awaitingEndpoint) ReleaseAudio();
         }
     }
 
@@ -212,19 +221,20 @@ internal sealed partial class SystemStatus : IDisposable
     [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
     private sealed class AudioChanges(SystemStatus owner) : IMMNotificationClient, IAudioEndpointVolumeCallback
     {
-        public int OnDefaultDeviceChanged(int flow, int role, nint id)
+        private int OutputsChanged()
         {
-            if (flow == 0 && role == 0)
-            {
-                owner.refreshOutput = true;
-                owner.changed?.Invoke();
-            }
+            owner.refreshOutput = true;
+            Interlocked.Increment(ref owner.outputRevision);
+            owner.changed?.Invoke();
             return 0;
         }
+
+        public int OnDefaultDeviceChanged(int flow, int role, nint id) =>
+            flow == 0 && role == 0 ? OutputsChanged() : 0;
         public int OnNotify(nint data) { owner.changed?.Invoke(); return 0; }
-        public int OnDeviceStateChanged(nint id, uint state) => 0;
-        public int OnDeviceAdded(nint id) => 0;
-        public int OnDeviceRemoved(nint id) => 0;
+        public int OnDeviceStateChanged(nint id, uint state) => OutputsChanged();
+        public int OnDeviceAdded(nint id) => OutputsChanged();
+        public int OnDeviceRemoved(nint id) => OutputsChanged();
         public int OnPropertyValueChanged(nint id, PropertyKey key) => 0;
     }
 

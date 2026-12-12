@@ -7,8 +7,12 @@ namespace Cove;
 
 internal sealed partial class PreviewWindow
 {
-    private void StartAnother(DockApp app)
+    private DockApp? CurrentDockTarget(DockApp selected) =>
+        scene.Apps.FirstOrDefault(a => a.Key == selected.Key && a.Pin == selected.Pin);
+
+    private void StartAnother(DockApp selected)
     {
+        if (CurrentDockTarget(selected) is not { } app || !DockFiles.CanRelaunch(app)) return;
         if (app.Pin != null) { Launch(app.Pin); return; }
         try
         {
@@ -66,7 +70,7 @@ internal static class DockFiles
     private static string? Package(DockApp app)
     {
         var id = app.Pin?.AppId ?? app.Windows.FirstOrDefault()?.AppId;
-        return id?.Contains('!') == true ? id : null;
+        return id?.Contains('!') == true && TaskbarPins.ValidId(id) ? id : null;
     }
 
     private static string? ProgramPath(DockApp app)
@@ -76,11 +80,68 @@ internal static class DockFiles
             ? path : null;
     }
 
-    internal static bool Accepts(DockApp app) => !app.IsGroup && (Package(app) != null || ProgramPath(app) != null);
+    [DllImport("shell32", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern nint CommandLineToArgvW(string command, out int count);
+    [DllImport("kernel32")] private static extern nint LocalFree(nint block);
 
-    internal static ProcessStartInfo FileCommand(string executable, string[] files)
+    // A shortcut's native argument string can contain a profile selector, a
+    // shell command or a URI template. Only retain explicit profile switches
+    // whose values can be separated from the document paths unambiguously.
+    private static string[]? ProfileArguments(string arguments)
+    {
+        if (arguments.IndexOfAny(['\0', '\r', '\n', '%']) >= 0 || arguments.Count(c => c == '"') % 2 != 0)
+            return null;
+        nint argv = CommandLineToArgvW("app.exe " + arguments, out int count);
+        if (argv == 0) return null;
+        try
+        {
+            string Token(int i) => Marshal.PtrToStringUni(Marshal.ReadIntPtr(argv, i * IntPtr.Size)) ?? "";
+            var result = new List<string>();
+            for (int i = 1; i < count; i++)
+            {
+                var arg = Token(i);
+                int separator = arg.IndexOf('=');
+                string option = separator < 0 ? arg : arg[..separator];
+                if (option is not ("--profile" or "--profile-directory" or "--user-data-dir" or "-profile" or "-P"))
+                    return null;
+                result.Add(arg);
+                if (separator < 0 && ++i >= count) return null;
+                string value = separator < 0 ? Token(i) : arg[(separator + 1)..];
+                if (string.IsNullOrWhiteSpace(value) || value[0] == '-' || value.Contains('"')) return null;
+                // We don't inherit a shortcut's working directory when handing
+                // files to its executable. A relative profile path can change meaning.
+                if (option is "--user-data-dir" or "-profile" && !Path.IsPathFullyQualified(value)) return null;
+                if (separator < 0) result.Add(value);
+            }
+            return result.Count > 0 ? result.ToArray() : null;
+        }
+        finally { LocalFree(argv); }
+    }
+
+    // A regular shortcut can still be launched as-is, including unknown
+    // arguments. Recreating a known multi-profile target needs a selector.
+    internal static bool CanRelaunch(DockApp app) => !app.IsGroup && !app.AmbiguousProfile &&
+        ((app.Pin != null && !app.NeedsProfileSelector) || Accepts(app));
+
+    internal static bool Accepts(DockApp app)
+    {
+        if (app.IsGroup || app.AmbiguousProfile) return false;
+        if (string.IsNullOrWhiteSpace(app.Pin?.Arguments))
+            return !app.NeedsProfileSelector && (Package(app) != null || ProgramPath(app) != null);
+        return Package(app) == null && app.Pin.Executable != null && ProgramPath(app) is { } exe &&
+            Path.GetFileName(exe).ToLowerInvariant() is not ("explorer.exe" or "cmd.exe" or
+                "pwsh.exe" or "powershell.exe" or "wscript.exe" or "cscript.exe") &&
+            ProfileArguments(app.Pin.Arguments) != null;
+    }
+
+    internal static ProcessStartInfo FileCommand(string executable, string[] files, string? arguments = null)
     {
         var info = new ProcessStartInfo(executable) { UseShellExecute = false };
+        if (!string.IsNullOrWhiteSpace(arguments))
+        {
+            var options = ProfileArguments(arguments) ?? throw new ArgumentException("Unsupported shortcut arguments.");
+            foreach (var option in options) info.ArgumentList.Add(option);
+        }
         // Explorer should reveal the file rather than execute the dropped item.
         if (files.Length > 0 && Path.GetFileName(executable).Equals("explorer.exe", StringComparison.OrdinalIgnoreCase))
         {
@@ -94,6 +155,13 @@ internal static class DockFiles
     internal static bool Start(DockApp app, string[] files)
     {
         if (!Accepts(app)) return false;
+        if (app.Pin is { } pin && pin.Launch.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+        {
+            // The link may have been edited after drag-enter or menu creation.
+            var link = TaskbarPins.Describe(pin.Launch, null);
+            if (link == null || link.AppId != pin.AppId || link.Executable != pin.Executable ||
+                link.Arguments != pin.Arguments) return false;
+        }
         if (Package(app) is { } id)
         {
             if (files.Length > 0) return ActivateFiles(id, files);
@@ -101,7 +169,7 @@ internal static class DockFiles
             return true;
         }
         if (ProgramPath(app) is not { } executable || !File.Exists(executable)) return false;
-        using var process = Process.Start(FileCommand(executable, files));
+        using var process = Process.Start(FileCommand(executable, files, app.Pin?.Arguments));
         return process != null;
     }
 

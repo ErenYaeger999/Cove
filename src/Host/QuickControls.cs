@@ -10,13 +10,16 @@ internal sealed partial class PreviewWindow
     {
         internal OutputDevice[] Outputs = [];
         internal string[] BluetoothDevices = [];
-        internal bool ReadingAudio, ReadingBluetooth, ReadingLight, WritingLight;
-        internal Func<int, bool>? WriteLight;
+        internal readonly OutputRefresh Audio = new();
+        internal int OutputRevision;
+        internal bool ReadingBluetooth, ReadingLight;
+        internal Task<bool>? WritingLight;
+        internal LightWriter? WriteLight;
         internal string? Display;
-        internal int? PendingLight;
     }
 
     private QuickSession? quick;
+    private static readonly BrightnessWrites lightWrites = new();
     private Timer? quickTimer;
     private bool draggingLight;
     private bool ControlsOpen => !stopping && status != null && Ready && scene.State.Panel == Pane.Controls &&
@@ -46,7 +49,7 @@ internal sealed partial class PreviewWindow
                 if (!ControlsOpen || quick == null) { SyncQuickControls(); return; }
                 if (Suspended) return;
                 UpdateQuick(scene.Details, Quick.Load());
-                RefreshOutputs(quick);
+                if (!quick.Audio.Reading) RefreshOutputs(quick);
                 RefreshBluetooth(quick);
                 // DDC may block the monitor bus. Read once per opening, or
                 // on a move to a different screen, never on an idle timer.
@@ -85,13 +88,18 @@ internal sealed partial class PreviewWindow
 
     private async void RefreshOutputs(QuickSession s)
     {
-        if (s.ReadingAudio) return;
-        s.ReadingAudio = true;
-        var outputs = await Task.Run(QuickDevices.Outputs);
-        s.ReadingAudio = false;
         if (!Current(s)) return;
-        s.Outputs = outputs;
-        UpdateQuick(scene.Details with { Output = outputs.FirstOrDefault(d => d.Selected)?.Name });
+        s.OutputRevision = status!.OutputRevision;
+        if (!s.Audio.Begin()) return;
+        do
+        {
+            var outputs = await Task.Run(QuickDevices.Outputs);
+            if (!Current(s)) return;
+            if (!s.Audio.Complete()) continue;
+            s.Outputs = outputs;
+            UpdateQuick(scene.Details with { Output = outputs.FirstOrDefault(d => d.Selected)?.Name });
+            return;
+        } while (s.Audio.Reading);
     }
 
     private async void RefreshBluetooth(QuickSession s)
@@ -108,20 +116,24 @@ internal sealed partial class PreviewWindow
 
     private async void RefreshLight(QuickSession s)
     {
-        if (s.ReadingLight || s.WritingLight || draggingLight) return;
+        if (s.ReadingLight || s.WritingLight != null || draggingLight) return;
         var screen = Screen.FromControl(this);
         string display = screen.DeviceName;
         s.ReadingLight = true;
-        (int? Level, Func<int, bool>? Write) Read()
+        (int? Level, LightWriter? Write) Read()
         {
             if (MonitorLight.IsInternal(display) && PanelLight.Read() is { } panel)
-                return (panel.Level, level => MonitorLight.IsInternal(display) && panel.Write(level));
-            if (MonitorLight.Read(display) is { } external) return (external.Level, external.Write);
+                return (panel.Level, new(display, "WMI:" + panel.Instance,
+                    level => MonitorLight.IsInternal(display) && panel.Write(level)));
+            if (MonitorLight.Read(display) is { DevicePath: { } id } external)
+                return (external.Level, new(display, "DDC:" + id, external.Write));
             return (null, null);
         }
+        await lightWrites.BeforeRead(display);
+        if (!Current(s)) return;
         var light = await Task.Run(Read);
         s.ReadingLight = false;
-        if (!Current(s) || s.WritingLight || draggingLight || Screen.FromControl(this).DeviceName != display) return;
+        if (!Current(s) || s.WritingLight != null || draggingLight || Screen.FromControl(this).DeviceName != display) return;
         s.WriteLight = light.Write;
         s.Display = display;
         UpdateQuick(scene.Details with { Brightness = light.Level });
@@ -144,7 +156,8 @@ internal sealed partial class PreviewWindow
 
     private void LightUp(object? sender, MouseEventArgs e)
     {
-        if (!draggingLight) return;
+        if (!draggingLight || e.Button != MouseButtons.Left) return;
+        LightMove(sender, e);
         draggingLight = false;
         Capture = false;
     }
@@ -163,26 +176,15 @@ internal sealed partial class PreviewWindow
             return;
         }
         UpdateQuick(scene.Details with { Brightness = level });
-        s.PendingLight = level;
-        if (s.WritingLight) return;
-        s.WritingLight = true;
-        // Coalesce pointer movement. WMI and DDC transactions are synchronous
-        // and potentially slow, so keep only the last requested level.
-        while (Current(s) && s.PendingLight is int target)
-        {
-            s.PendingLight = null;
-            if (!await Task.Run(() => write(target)))
-            {
-                if (Current(s))
-                {
-                    s.WriteLight = null;
-                    UpdateQuick(scene.Details with { Brightness = null });
-                    Notice("显示器未接受亮度调整，可使用显示设置。");
-                }
-                break;
-            }
-            await Task.Delay(85);
-        }
-        s.WritingLight = false;
+        var pending = lightWrites.Submit(write, level);
+        if (s.WritingLight == pending) return;
+        s.WritingLight = pending;
+        bool ok = await pending;
+        if (s.WritingLight != pending) return;
+        s.WritingLight = null;
+        if (ok || !Current(s) || s.WriteLight != write) return;
+        s.WriteLight = null;
+        UpdateQuick(scene.Details with { Brightness = null });
+        Notice("显示器未接受亮度调整，可使用显示设置。");
     }
 }

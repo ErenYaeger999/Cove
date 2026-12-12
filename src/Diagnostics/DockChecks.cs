@@ -11,6 +11,8 @@ internal static class DockChecks
 
     internal static void Run()
     {
+        CheckOwnership();
+        CheckSortIds();
         DockApp[] apps = [
             new("pin:alpha", "Alpha", new("Alpha", "A.lnk", @"C:\Alpha.exe", null), []),
             new("pin:beta", "Beta", null, [new(22, "Beta", null, null, true)]),
@@ -73,5 +75,85 @@ internal static class DockChecks
         var command = DockFiles.FileCommand(@"C:\Alpha.exe", files);
         Expect(!command.UseShellExecute && command.ArgumentList.SequenceEqual(files),
             "Dropped paths must remain separate literal file arguments.");
+    }
+
+    private static void CheckOwnership()
+    {
+        const string exe = @"C:\Editor.exe";
+        var personal = new AppLink("Personal", "Personal.lnk", exe, "Editor.Personal", "--profile=Personal");
+        var work = new AppLink("Work", "Work.lnk", exe, "Editor.Work", "--profile=Work");
+        var p = new AppWindow(101, "Editor", exe, personal.AppId, false);
+        var w = p with { Handle = 102, AppId = work.AppId };
+        var apps = DockModel.Group([personal], [p, w], []);
+        Expect(apps.Length == 2 && apps[0].Windows.Single() == p && apps[1].Windows.Single() == w &&
+            !DockPins.Same(personal, work with { Arguments = personal.Arguments }),
+            "A shared executable merged two explicit profile identities.");
+        static bool Blocked(DockApp app) => !DockFiles.Accepts(app) && !DockFiles.CanRelaunch(app) &&
+            !DockPins.CanToggle(app) && app.CanCloseWindows;
+        var unpinned = DockModel.Group([], [p, w], []);
+        Expect(DockFiles.Accepts(apps[0]) && Blocked(apps[1]) &&
+            Blocked(DockModel.Group([personal], [w], []).Single(a => a.Running)) &&
+            unpinned.All(Blocked) && Blocked(DockModel.Group([], [w], unpinned).Single()),
+            "A known profile without a selector could launch the default profile.");
+        var noPath = DockModel.Group([work with { Executable = null, Arguments = null }], [p, w], []);
+        Expect(noPath.All(a => !DockFiles.Accepts(a)), "A missing shortcut target fell back to a shared executable.");
+        var bare = DockModel.Group([personal with { Arguments = null }, work with { Arguments = null }], [p, w], []);
+        Expect(bare.All(a => !DockFiles.Accepts(a) && !DockFiles.CanRelaunch(a) && DockPins.CanToggle(a)) &&
+            DockModel.Group([personal, work], [p, w], []).All(a => DockFiles.Accepts(a) && DockFiles.CanRelaunch(a)),
+            "Only verified profile shortcuts may reopen a shared executable. Existing pins must stay removable.");
+        var single = DockModel.Group([], [p], []).Single();
+        Expect(DockFiles.Accepts(single) && DockFiles.CanRelaunch(single) && DockPins.CanToggle(single),
+            "Single-profile desktop applications lost normal launch actions.");
+        var hidden = personal with { Launch = "Hidden.lnk", HiddenInDock = true };
+        var visible = DockModel.Group([hidden, personal], [p], []).Single();
+        Expect(visible.Pin == personal && visible.Running, "A hidden pin captured a visible pin's window.");
+        var generic = personal with { AppId = null, Arguments = null };
+        var split = DockModel.Group([generic], [p, w], []);
+        Expect(!DockPins.Same(generic, work with { Arguments = null }) && split.Length == 3 &&
+            !split[0].Running && split.Skip(1).All(a => a.Windows.Count == 1),
+            "An unqualified shortcut merged distinct explicit profiles.");
+        var unknown = DockModel.Group([personal, work],
+            [p with { AppId = null }, w with { AppId = null }], []).Single(a => a.Running);
+        Expect(!unknown.Pinned && unknown.AmbiguousProfile && !unknown.CanCloseWindows && !DockFiles.Accepts(unknown),
+            "Ambiguous windows were bound to a profile or offered a bulk action.");
+        var same = DockModel.Group([personal], [p, w with { AppId = p.AppId }], []).Single();
+        Expect(same.CanCloseWindows && !(same with { Windows = [p, w] }).CanCloseWindows,
+            "Close all must stay within one application identity.");
+        Expect(same.CanStillClose(same) && !same.CanStillClose(same with { Windows = [p] }) &&
+            !visible.CanStillClose(visible with { Windows = [p with { AppId = work.AppId }] }) &&
+            !visible.CanStillClose(visible with { Windows = [p with { OwnerProcess = 99 }] }),
+            "A stale close command survived a changed window identity.");
+
+        var explorer = new AppLink("Explorer", "Explorer.lnk", null, "Microsoft.Windows.Explorer");
+        var package = new AppLink("Package", @"shell:AppsFolder\Corp_abc!Editor", null, "Corp_abc!Editor");
+        var shell = DockModel.Group([explorer, package], [
+            p with { Executable = @"C:\Windows\explorer.exe", AppId = null },
+            w with { AppId = package.AppId }], []);
+        Expect(shell.Length == 2 && shell.All(a => a.Running && a.Pinned), "Shell pin matching regressed.");
+        var packaged = DockModel.Group([], [p with { AppId = "Corp_abc!One" }, w with { AppId = "Corp_abc!Two" }], []);
+        Expect(packaged.All(a => DockFiles.Accepts(a) && DockFiles.CanRelaunch(a)),
+            "Packaged activation should select the package by ID even when executables are shared.");
+    }
+
+    private static void CheckSortIds()
+    {
+        var window = new AppWindow(1, "Alpha", @"C:\Alpha.exe", null, false);
+        var original = DockModel.Group([], [window], []).Single();
+        var local = new AppLink("Alpha", original.SortId + ".lnk", window.Executable, null) { LocalId = original.SortId };
+        var other = new AppLink("Gamma", "Gamma.lnk", @"C:\Gamma.exe", null);
+        var before = DockModel.Group([local, other], [], []);
+        var order = new DockArrangement();
+        Expect(before[0].SortId == original.SortId && order.Move(before, before[0], before[1], true),
+            "A locally pinned application lost its running slot.");
+        var edited = local with { Executable = @"C:\Beta.exe", Name = "Beta" };
+        var after = DockModel.Group([edited, other], [window], before);
+        var projected = order.Project(after);
+        Expect(after.Select(a => a.SortId).Distinct().Count() == 3 && projected.Length == 2 &&
+            projected[0].Members.Any(a => a.Windows.Contains(window)) && projected[1].Pin == edited,
+            "A retargeted shortcut captured its old target's saved group.");
+        var collision = after[0] with { SortId = after[2].SortId };
+        var defensive = order.Project([collision, after[1], after[2]]);
+        Expect(defensive.Length == 2 && defensive[0].Members.Contains(collision) && defensive[1] == after[2],
+            "A duplicate slot silently lost an application.");
     }
 }

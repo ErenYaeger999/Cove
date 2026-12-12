@@ -63,17 +63,20 @@ internal sealed partial class PreviewWindow
             BeginInvoke(new Action(() =>
             {
                 if (stopping || !Ready) { Drop(); return; }
-                var oldArea = scene.PanelDirty;
-                var oldDock = scene.DockDirty;
                 if (nav >= 0 && !scene.Apps.Select(a => a.Key).SequenceEqual(next.Select(a => a.Key))) nav = -1;
-                scene.SetApps(next, images);
+                UpdateDockApps(next, images);
                 ValidatePreview();
                 shellUpdates++;
-                if (scene.HasPanel) Redraw(Rectangle.Union(oldArea, scene.PanelDirty));
-                Redraw(Rectangle.Union(oldDock, scene.DockDirty));
             }));
         }
         catch (InvalidOperationException) { Drop(); }
+    }
+
+    private void UpdateDockApps(DockApp[] apps, Dictionary<string, Bitmap> images)
+    {
+        var damage = scene.SetApps(apps, images);
+        if (!damage.Panel.IsEmpty) Redraw(damage.Panel);
+        Redraw(damage.Dock);
     }
 
     // Windows audio and network callbacks can run off the UI thread.
@@ -94,6 +97,13 @@ internal sealed partial class PreviewWindow
     {
         if (stopping || status == null || Suspended || !Ready) return;
         if (!scene.State.MenuBar && scene.State.Panel != Pane.Controls) return;
+        // Equal volume and mute values do not imply an unchanged device.
+        if (quick is { } active && ControlsOpen && active.OutputRevision != status.OutputRevision)
+        {
+            active.Outputs = [];
+            UpdateQuick(scene.Details with { Output = null });
+            RefreshOutputs(active);
+        }
         var old = scene.PanelDirty;
         if (!scene.SetStatus(status.Read())) return;
         Redraw(scene.HeaderDirty);

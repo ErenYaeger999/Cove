@@ -167,6 +167,8 @@ internal static class TaskbarPins
     [DllImport("shell32", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int SHGetPropertyStoreFromParsingName(string path, nint context, uint flags,
         in Guid iid, out IPropertyStore store);
+    [DllImport("shell32", ExactSpelling = true)]
+    private static extern int SHGetPropertyStoreForWindow(nint window, in Guid iid, out IPropertyStore store);
     [DllImport("ole32")] private static extern int PropVariantClear(ref Variant value);
 
     private static readonly PropertyKey DisplayName = new(new("B725F130-47EF-101A-A5F1-02608C9EEBAC"), 10);
@@ -174,7 +176,21 @@ internal static class TaskbarPins
     private static readonly PropertyKey Target = new(new("B9B4B3FC-2B51-4A42-B5D8-324146AFCF25"), 2);
     private static readonly PropertyKey Arguments = new(new("436F2667-14E2-4FEB-B30A-146C53B5B674"), 100);
 
-    // SetIDList alone does not persist a packaged application's AppUserModelID.
+    // Desktop applications can distinguish profiles at window level even
+    // when all windows share the same process and executable.
+    internal static string? WindowId(nint window)
+    {
+        try
+        {
+            if (SHGetPropertyStoreForWindow(window, typeof(IPropertyStore).GUID, out var store) < 0)
+                return null;
+            try { return Get(store, ModelId); }
+            finally { Marshal.ReleaseComObject(store); }
+        }
+        catch (Exception e) when (Unavailable(e)) { return null; }
+    }
+
+    // SetIDList alone does not persist a window's AppUserModelID.
     internal static bool SetLinkAppId(object link, string id)
     {
         if (!ValidId(id) || link is not IPropertyStore store) return false;

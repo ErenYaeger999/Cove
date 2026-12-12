@@ -26,7 +26,7 @@ internal static class DockPins
     private static extern int SHParseDisplayName(string name, nint context, out nint item, uint flags, nint attributes);
 
     private static bool Valid(string? hash) => hash is { Length: 64 } && hash.All(char.IsAsciiHexDigit);
-    private static string Id(AppLink link) => new DockApp("pin:" + link.Launch, "", null, []).SortId;
+    private static string Id(AppLink link) => DockModel.SortId("pin:" + link.Launch, null);
 
     internal static bool HasHidden => Hidden(Folder).Count > 0;
 
@@ -63,7 +63,7 @@ internal static class DockPins
                 try
                 {
                     if (TaskbarPins.Describe(file.FullName, null) is not { } link) continue;
-                    if (links.Any(s => Same(s, link))) continue;
+                    if (links.Any(s => !s.HiddenInDock && Same(s, link))) continue;
                     var name = Path.GetFileNameWithoutExtension(link.Executable);
                     if (string.IsNullOrWhiteSpace(name) && TaskbarPins.ValidId(link.AppId))
                         name = TaskbarPins.Describe(@"shell:AppsFolder\" + link.AppId, link.AppId)?.Name;
@@ -77,10 +77,14 @@ internal static class DockPins
         return links;
     }
 
-    private static bool Same(AppLink a, AppLink b) =>
-        (a.AppId is { Length: > 0 } && string.Equals(a.AppId, b.AppId, StringComparison.OrdinalIgnoreCase)) ||
-        (a.Executable != null && string.Equals(a.Executable, b.Executable, StringComparison.OrdinalIgnoreCase)
-            && string.IsNullOrEmpty(a.Arguments));
+    internal static bool Same(AppLink a, AppLink b)
+    {
+        if (a.Arguments != b.Arguments || !string.Equals(a.AppId, b.AppId, StringComparison.OrdinalIgnoreCase))
+            return false;
+        return a.Executable != null && b.Executable != null
+            ? string.Equals(a.Executable, b.Executable, StringComparison.OrdinalIgnoreCase)
+            : a.AppId != null;
+    }
 
     internal static string? WindowTarget(DockApp app)
     {
@@ -90,9 +94,12 @@ internal static class DockPins
             path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? path : null;
     }
 
+    internal static bool CanToggle(DockApp app) => !app.IsGroup && Valid(app.SortId) &&
+        (app.Pinned || (DockFiles.CanRelaunch(app) && (app.Pin != null || WindowTarget(app) != null)));
+
     internal static bool Toggle(DockApp app, string? folder = null)
     {
-        if (app.IsGroup || !Valid(app.SortId)) return false;
+        if (!CanToggle(app)) return false;
         folder ??= Folder;
         string temp = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".tmp");
         try
@@ -124,13 +131,17 @@ internal static class DockPins
                 try
                 {
                     link.SetIDList(id);
-                    if (target.StartsWith(@"shell:AppsFolder\", StringComparison.OrdinalIgnoreCase) &&
-                        !TaskbarPins.SetLinkAppId(link, app.Windows[0].AppId!)) return false;
+                    if (app.Windows[0].AppId is { Length: > 0 } appId &&
+                        !TaskbarPins.SetLinkAppId(link, appId)) return false;
                     ((IPersistFile)link).Save(temp, true);
                 }
                 finally { Marshal.ReleaseComObject(link); }
                 if (TaskbarPins.Describe(temp, null) == null) return false;
-                File.Move(temp, Path.Combine(folder, app.SortId + ".lnk"));
+                var destination = Path.Combine(folder, app.SortId + ".lnk");
+                // An edited link to another target can still occupy the old filename.
+                if (File.Exists(destination))
+                    destination = Path.Combine(folder, Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N") + ".lnk");
+                File.Move(temp, destination);
                 return true;
             }
             finally { Marshal.FreeCoTaskMem(id); }

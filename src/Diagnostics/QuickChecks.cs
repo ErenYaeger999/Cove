@@ -21,6 +21,45 @@ internal static class QuickChecks
             Enum.GetValues<QuickTile>().Length, "ambiguous tile command");
         Assert(QuickDevices.EndpointId(@"\\?\SWD#MMDEVAPI#{0.0.0.00000000}.{test}#{iface}") ==
             "{0.0.0.00000000}.{test}" && QuickDevices.EndpointId("other") == null, "endpoint ID");
+        var output = new OutputDevice("Headphones", "headphones", true);
+        Assert(!QuickDevices.AlreadyDefault(output, null) &&
+            !QuickDevices.AlreadyDefault(output, @"\\?\SWD#MMDEVAPI#speakers#{iface}") &&
+            QuickDevices.AlreadyDefault(output with { Selected = false }, @"\\?\SWD#MMDEVAPI#HEADPHONES#{iface}"),
+            "stale device check mark overrode the current endpoint");
+        var audio = new OutputRefresh();
+        Assert(audio.Begin() && !audio.Begin() && !audio.Begin() && !audio.Complete() && audio.Reading &&
+            audio.Complete() && !audio.Reading, "hotplug notification lost during device enumeration");
+        CheckLightWrites();
+    }
+
+    private static void CheckLightWrites()
+    {
+        // Block a synthetic writer while another panel requests a new value.
+        // Never open a device or depend on a WinForms synchronization context.
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var timeout = TimeSpan.FromSeconds(5);
+        var levels = new List<(string Writer, int Level)>();
+        var writes = new BrightnessWrites();
+        var first = new LightWriter("A", "physical-a", n =>
+        {
+            levels.Add(("first", n));
+            started.Set();
+            return release.Wait(timeout);
+        });
+        var reopened = new LightWriter("A", "physical-a", n => { levels.Add(("reopened", n)); return true; });
+        var pending = writes.Submit(first, 60);
+        try
+        {
+            Assert(started.Wait(timeout), "mock monitor did not start");
+            Assert(writes.Submit(first, 45) == pending && writes.Submit(reopened, 20) == pending &&
+                !writes.BeforeRead("A").IsCompleted, "closing the panel stranded a pending level");
+            var second = writes.Submit(new("B", "physical-b", n => n == 80), 80);
+            Assert(second.Wait(timeout) && second.Result, "monitor B blocked behind A");
+        }
+        finally { release.Set(); }
+        Assert(pending.Wait(timeout) && pending.Result && levels.SequenceEqual([("first", 60), ("reopened", 20)]) &&
+            writes.BeforeRead("A").IsCompleted, "wrong final brightness or stale writer");
     }
 
     internal static void HitTargets(Scene scene, int left)

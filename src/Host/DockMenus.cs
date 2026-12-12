@@ -34,7 +34,7 @@ internal sealed partial class PreviewWindow
         CloseDockPreview();
         var anchor = AppMenuAnchor(app, at);
         var work = Screen.FromPoint(anchor).WorkingArea;
-        string? target = app.IsGroup ? null : app.Pin?.Launch ?? DockPins.WindowTarget(app);
+        string? target = DockFiles.CanRelaunch(app) ? app.Pin?.Launch ?? DockPins.WindowTarget(app) : null;
         if (target != null && !keyboard && ModifierKeys.HasFlag(Keys.Shift))
         {
             BeginInvoke(() => ShowShellMenu(target, anchor));
@@ -93,16 +93,16 @@ internal sealed partial class PreviewWindow
                     menu.AddAction($"查看全部 {app.Windows.Count} 个窗口", "\uE7C4", () => ShowDockPreview(app));
                 menu.Divider();
             }
-            menu.AddAction(app.Name, "", () =>
-            {
-                if (app.Pin != null || DockFiles.Accepts(app)) StartAnother(app);
-                else SelectDockApp(app, false);
-            }, MenuIcon(app));
-            if (target != null)
+            if (DockFiles.CanRelaunch(app))
+                menu.AddAction(app.Name, "", () => StartAnother(app), MenuIcon(app));
+            else if (!app.Running) menu.Heading(app.Name);
+            if (DockPins.CanToggle(app))
                 menu.AddAction(app.Pinned ? "从 Dock 取消固定" : "固定到 Dock",
                     app.Pinned ? "\uE77A" : "\uE718", () => TogglePin(app));
-            if (app.Running)
+            if (app.CanCloseWindows)
                 menu.AddAction(app.Windows.Count > 1 ? "关闭所有窗口" : "关闭窗口", "\uE8BB", () => CloseWindows(app));
+            else if (app.Windows.Count is > 1 and <= 4)
+                menu.AddAction("逐个管理窗口", "\uE7C4", () => ShowDockPreview(app));
         }
         if (scene.Arrangement.Customized)
         {
@@ -140,7 +140,7 @@ internal sealed partial class PreviewWindow
     {
         try
         {
-            if (File.Exists(path) && DockFiles.Start(app, [path]))
+            if (CurrentDockTarget(app) is { } current && File.Exists(path) && DockFiles.Start(current, [path]))
             {
                 if (scene.HasPanel) Run(Command.Close);
                 return;
@@ -152,7 +152,8 @@ internal sealed partial class PreviewWindow
 
     private void TogglePin(DockApp app)
     {
-        if (!DockPins.Toggle(app)) { Notice("无法更改这个应用的 Dock 固定状态。"); return; }
+        if (CurrentDockTarget(app) is not { } current || !DockPins.Toggle(current))
+        { Notice("无法更改这个应用的 Dock 固定状态。"); return; }
         RefreshDockPins();
     }
 
@@ -164,6 +165,12 @@ internal sealed partial class PreviewWindow
 
     private void CloseWindows(DockApp app)
     {
+        var current = scene.Apps.FirstOrDefault(a => a.Key == app.Key);
+        if (!app.CanStillClose(current))
+        {
+            Notice("窗口归属已变化，请重新选择要关闭的窗口。");
+            return;
+        }
         int sent = app.Windows.Count(RunningApps.RequestClose);
         if (sent < app.Windows.Count) Notice("部分窗口已关闭或暂时无法关闭。");
         feed?.Request();

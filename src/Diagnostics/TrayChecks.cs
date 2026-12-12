@@ -52,6 +52,16 @@ internal static class TrayChecks
 
         scene.Act(Command.Tray);
         Check(scene.State.Panel == Pane.Tray && scene.PopupSurface.Bottom < scene.DockSurface.Top, "tray overlaps Dock");
+        foreach (var point in new[] { At(64, 34), At(239, 35), At(101, 84), At(181, 362) })
+            Check(!scene.DockMenuAt(point), "desktop menu leaked into the tray panel");
+        Check(scene.DockMenuAt(new(Px(scene.State.Center(scene.State.SettingsIndex)), Px(scene.State.DockY))),
+            "Dock settings lost the desktop menu");
+        var pin = Hit(88, 73);
+        Check(PreviewWindow.IsPinGesture(pin, MouseButtons.Left, false) &&
+            PreviewWindow.IsPinGesture(Hit(61, 84), MouseButtons.Left, true) &&
+            !PreviewWindow.IsPinGesture(pin, MouseButtons.Right, false) &&
+            !PreviewWindow.IsPinGesture(pin, MouseButtons.Middle, false) &&
+            !PreviewWindow.IsPinGesture(pin, MouseButtons.Right, true), "pin intercepted the application's click");
         for (int i = 0; i < 16; i++)
         {
             int x = i % 4 * 80, y = i / 4 * 70;

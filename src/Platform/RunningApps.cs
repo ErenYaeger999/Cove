@@ -135,7 +135,8 @@ internal static class RunningApps
             }
             if (!identities.TryGetValue(pid, out var identity)) identities[pid] = identity = Identity(pid);
             var name = Name(identity.Path, cls);
-            if (name != null) results.Add(new(window, name, identity.Path, identity.Id, window == active || window == owner)
+            if (name != null) results.Add(new(window, name, identity.Path, TaskbarPins.WindowId(window) ?? identity.Id,
+                window == active || window == owner)
             { OwnerProcess = ownerProcess });
             return true;
         }, 0);

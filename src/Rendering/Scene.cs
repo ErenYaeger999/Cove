@@ -76,34 +76,40 @@ internal sealed partial class Scene : IDisposable
         darkLeft = Sample(0, Math.Min(Wall.Width, (int)(104 * Scale)));
         darkRight = Sample(Wall.Width - (int)(365 * Scale), Wall.Width);
         if (HasPanel) PreparePanel(State.Panel, State.Selected);
-        else PreparePanel(settingsPage, State.SettingsIndex);
     }
 
     // All display hosts run on the same STA. Only the immutable wallpaper can
     // be shared. Compare decoded rows once, so file edits, crops and different
     // resolutions never reuse stale content.
-    internal unsafe bool ShareWallpaper(Scene other)
+    internal bool ShareWallpaper(Scene other)
     {
-        if (background == null || other.background == null || Wall.Size != other.Wall.Size) return false;
+        if (background == null || other.background == null) return false;
         if (background == other.background) return true;
-        var rect = new Rectangle(Point.Empty, Wall.Size);
+        if (!SamePixels(Wall, other.Wall)) return false;
+        background.Release();
+        background = other.background;
+        background.Users++;
+        return true;
+    }
+
+    private static unsafe bool SamePixels(Bitmap first, Bitmap second)
+    {
+        if (first.Size != second.Size) return false;
+        var rect = new Rectangle(Point.Empty, first.Size);
         int length = checked(rect.Width * 4);
-        var a = Wall.LockBits(rect, ImageLockMode.ReadOnly, Glass.Argb);
+        var a = first.LockBits(rect, ImageLockMode.ReadOnly, Glass.Argb);
         try
         {
-            var b = other.Wall.LockBits(rect, ImageLockMode.ReadOnly, Glass.Argb);
+            var b = second.LockBits(rect, ImageLockMode.ReadOnly, Glass.Argb);
             try
             {
                 for (int y = 0; y < rect.Height; y++)
                     if (!new ReadOnlySpan<byte>((byte*)a.Scan0 + y * a.Stride, length).SequenceEqual(
                         new ReadOnlySpan<byte>((byte*)b.Scan0 + y * b.Stride, length))) return false;
             }
-            finally { other.Wall.UnlockBits(b); }
+            finally { second.UnlockBits(b); }
         }
-        finally { Wall.UnlockBits(a); }
-        background.Release();
-        background = other.background;
-        background.Users++;
+        finally { first.UnlockBits(a); }
         return true;
     }
 

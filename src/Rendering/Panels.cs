@@ -167,10 +167,12 @@ internal sealed partial class Scene
         return frame;
     }
 
-    private void PreparePanel(Pane pane, int index)
+    private void PreparePanel(Pane pane, int index, bool dockChanged = false)
     {
-        if (panel != null && builtPane == pane && builtIndex == index) return;
-        ResetPanel();
+        if (!dockChanged && panel != null && builtPane == pane && builtIndex == index) return;
+        // Desktop glass follows the live backdrop. A change in Dock geometry
+        // only moves the cached panel and its local hit map, except in the launcher.
+        bool relocate = dockChanged && Options.Desktop && pane != Pane.Apps && builtPane == pane && panel != null;
         builtPane = pane;
         builtIndex = index;
         const float w = 362;
@@ -191,6 +193,8 @@ internal sealed partial class Scene
         if (pane == Pane.Tray && State.MenuBar)
             x = Math.Clamp(TrayStrip.Right - TrayPitch / 2 - w / 2, 14, State.Width - w - 14);
         panelArea = Physical(new(x, y, w, h));
+        if (relocate) return;
+        ResetPanel();
         if (IsSettings(pane))
         {
             settingsGlass ??= BakePopup();

@@ -6,7 +6,7 @@ namespace Cove;
 // The snapshot owns no native handles. Recheck the physical identity before writing.
 internal sealed record MonitorLight(string Display, int Level)
 {
-    private string? DevicePath { get; init; }
+    internal string? DevicePath { get; private init; }
 
     internal static bool IsInternal(string display) => Resolve(display) is { Embedded: true };
     internal static MonitorLight? Read(string display) => Access(display, null, null);

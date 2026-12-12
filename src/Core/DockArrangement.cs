@@ -51,13 +51,21 @@ internal sealed class DockArrangement
     internal DockApp[] Project(DockApp[] apps)
     {
         if (rows.Count == 0) return apps;
-        var available = apps.ToDictionary(app => app.SortId);
+        // Never lose a launcher or throw on the UI thread if two entries claim
+        // the same saved slot. Only the first participates in that saved row.
+        var available = new Dictionary<string, DockApp>();
+        foreach (var app in apps) available.TryAdd(app.SortId, app);
+        var placed = new HashSet<string>();
         var slots = new List<DockApp>();
         foreach (var row in rows)
         {
             var members = new List<DockApp>();
             foreach (var id in row)
-                if (available.Remove(id, out var app)) members.Add(app);
+                if (available.Remove(id, out var app))
+                {
+                    members.Add(app);
+                    placed.Add(app.Key);
+                }
             if (members.Count == 0) continue;
             if (members.Count == 1) slots.Add(members[0]);
             else
@@ -67,7 +75,7 @@ internal sealed class DockArrangement
                 { Members = [.. members] });
             }
         }
-        slots.AddRange(apps.Where(app => available.ContainsKey(app.SortId)));
+        slots.AddRange(apps.Where(app => !placed.Contains(app.Key)));
         return [.. slots];
     }
 

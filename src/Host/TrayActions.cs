@@ -46,12 +46,15 @@ internal sealed partial class PreviewWindow
             Math.Clamp(p.Y + 20, 0, Math.Max(0, ClientSize.Height - 46))), 2600);
     }
 
+    internal static bool IsPinGesture(Command target, MouseButtons button, bool alt) =>
+        button == MouseButtons.Left && (Scene.IsTrayPin(target) || alt);
+
     private void TrayAction(TrayItem item, bool pin, MouseButtons button, bool twice)
     {
         if (session?.SystemTray is not { } tray) return;
         if (pin)
         {
-            if (button == MouseButtons.Left && !twice) TrayNotice(tray.Pin(item.Id));
+            if (!twice) TrayNotice(tray.Pin(item.Id));
             return;
         }
         if (button is not (MouseButtons.Left or MouseButtons.Right or MouseButtons.Middle)) return;
@@ -69,13 +72,15 @@ internal sealed partial class PreviewWindow
     {
         if (session?.SystemTray is not { } tray || !Ready || Suspended) return false;
         var command = scene.Hit(e.Location);
+        if (twice && !SameTarget(pressedButton, e.Button, pressedPane, ClickPane(e.Location), pressedCommand, command))
+            return true;
         var item = scene.TrayTarget(command);
         if (trayPressed != null || item != null)
         {
             // A withdrawal or registration between mouse down and up must
             // never redirect an action to the app that took its place.
-            if (!trayDragging && item != null && trayPressed == item.Id && command == pressedCommand)
-                TrayAction(item, Scene.IsTrayPin(command) || ModifierKeys.HasFlag(Keys.Alt), e.Button, twice);
+            if (!trayDragging && item != null && trayPressed == item.Id)
+                TrayAction(item, IsPinGesture(command, e.Button, ModifierKeys.HasFlag(Keys.Alt)), e.Button, twice);
             return true;
         }
         if (command != Command.Tray || e.Button != MouseButtons.Right) return false;

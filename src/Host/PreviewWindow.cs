@@ -12,6 +12,8 @@ internal sealed partial class PreviewWindow : Form
     private int nav = -1;
     private string? pressedApp;
     private Command pressedCommand;
+    private MouseButtons pressedButton;
+    private Pane pressedPane;
     private TrackInfo? pressedTrack;
     private readonly FrameDriver driver;
     private bool hoverDirty;
@@ -218,10 +220,19 @@ internal sealed partial class PreviewWindow : Form
         if (trayDragging) Cursor = Cursors.SizeAll;
     }
 
+    private Pane ClickPane(Point at) => scene.HasPanel && scene.PopupSurface.Contains(at)
+        ? scene.State.Panel : Pane.None;
+
+    internal static bool SameTarget(MouseButtons down, MouseButtons up, Pane origin, Pane destination,
+        Command pressed, Command released) =>
+        down != MouseButtons.None && down == up && origin == destination && pressed == released;
+
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        pressedCommand = Ready && !Suspended ? scene.Hit(e.Location) : Command.None;
+        pressedButton = Ready && !Suspended ? e.Button : MouseButtons.None;
+        pressedPane = ClickPane(e.Location);
+        pressedCommand = pressedButton == MouseButtons.None ? Command.None : scene.Hit(e.Location);
         pressedApp = scene.GetApp(pressedCommand)?.Key;
         trayPressed = scene.TrayTarget(pressedCommand)?.Id;
         trayOrigin = e.Location;
@@ -235,7 +246,12 @@ internal sealed partial class PreviewWindow : Form
     protected override void OnMouseCaptureChanged(EventArgs e)
     {
         base.OnMouseCaptureChanged(e);
-        if (!Capture) draggingVolume = false;
+        if (Capture) return;
+        draggingVolume = trayDragging = false;
+        pressedButton = MouseButtons.None;
+        pressedCommand = Command.None;
+        pressedApp = trayPressed = null;
+        pressedTrack = null;
     }
     protected override void OnMouseUp(MouseEventArgs e)
     {
@@ -260,17 +276,18 @@ internal sealed partial class PreviewWindow : Form
     protected override void OnMouseClick(MouseEventArgs e)
     {
         base.OnMouseClick(e);
-        if (HandleTrayClick(e)) return;
-        if (HandleDockClick(e)) return;
         if (!Ready || Suspended || draggingVolume || draggingLight) return;
-        // Avoid launching a different target if an application closes mid-click.
+        // All painted controls share one HWND. A release elsewhere in that
+        // window still produces MouseClick. Drag operations finish on MouseUp.
         var hit = scene.Hit(e.Location);
-        if (pressedApp != scene.GetApp(hit)?.Key) return;
-        if (Scene.IsTransport(hit) || Scene.IsTransport(pressedCommand))
+        if (!SameTarget(pressedButton, e.Button, pressedPane, ClickPane(e.Location), pressedCommand, hit) ||
+            pressedApp != scene.GetApp(hit)?.Key) return;
+        if (HandleTrayClick(e) || HandleDockClick(e)) return;
+        if (Scene.IsTransport(hit))
         {
             var track = pressedTrack;
             pressedTrack = null;
-            if (hit != pressedCommand || !ReferenceEquals(track, session?.CurrentTrack)) return;
+            if (!ReferenceEquals(track, session?.CurrentTrack)) return;
             if (e.Button == MouseButtons.Left) Run(hit);
             return;
         }
@@ -278,6 +295,7 @@ internal sealed partial class PreviewWindow : Form
         {
             if (scene.GetApp(hit) is { } app) { ShowAppMenu(app, e.Location); return; }
             if (Scene.IsStatus(hit)) { Run(Command.SystemInput + (hit - Command.Input)); return; }
+            if (!scene.DockMenuAt(e.Location)) return;
             var menu = new ContextMenuStrip();
             menu.Items.Add("桌面设置", null, (_, _) => Run(Command.Settings));
             if (session?.SystemTray != null) menu.Items.Add("后台应用", null, (_, _) => OpenFromTray(Command.Tray));
@@ -298,7 +316,7 @@ internal sealed partial class PreviewWindow : Form
         }
         else if (e.Button == MouseButtons.Left)
         {
-            if (ModifierKeys.HasFlag(Keys.Shift) && scene.GetApp(hit)?.Pin is { } link) Launch(link);
+            if (ModifierKeys.HasFlag(Keys.Shift) && scene.GetApp(hit) is { Pin: not null } selected) StartAnother(selected);
             else Run(hit);
         }
     }
