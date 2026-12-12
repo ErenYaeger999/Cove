@@ -1,45 +1,32 @@
 # Cove
 
-一款面向 Windows 11 的桌面美化交互样机。用现有壁纸、薄顶栏和玻璃程序坞试验接近 macOS 的桌面布局，优先保证悬停手感与静置时的低占用。
+Windows 11 上的轻量桌面程序坞、状态栏和快捷控制中心。默认使用现有壁纸和液态玻璃，支持多屏与窗口预览。
 
-**当前版本为 0.2.0-preview.2。** Cove 在独立窗口中运行，读取真实固定项和已打开的应用。保留系统任务栏，不注入 Explorer，不注册开机启动。**点击应用、切换窗口、操作音量和静音会在 Windows 中实际生效**。外观和壁纸选择只在本次预览中生效。
+**当前版本为 0.3.0-preview.1。** 初次启动会在各显示器的工作区显示独立 Dock 和顶栏，透明区域可直接操作原来的桌面与应用。默认保留系统任务栏，登录启动默认关闭。退出时通过托盘图标右键选择「退出 Cove」。
 
 ## 快速体验
 
-- 解压便携包，进入解压目录双击 `Cove.exe`。自带 .NET 运行时，需保留同目录文件。在源码目录可双击 `Cove.cmd` 启动本机已发布版本，源码改动后请重新发布。
-- 底部从左到右排列启动台、当前用户固定的任务栏应用、其他已打开的应用、Cove 设置和回收站。应用图标在后台加载。小点表示有窗口，横线表示当前前台应用。启动台展示同一份列表，可翻页查看。
-- 顶栏显示键盘语言、电源、声音、网络和日期。输入语言无法区分输入法内部的中英文模式。网络状态反映本地连接，VPN 和虚拟网卡可能影响分类。
-- 按 F3 展开快捷设置，沿面板边缘移动鼠标，观察壁纸纹理的弯折和随指针移动的高光。也可用 `Cove.exe --controls` 直接打开这个视图。
+解压便携包后双击 `Cove.exe`，保留同目录运行时文件。源码目录双击 `Cove.cmd` 启动已发布版本。再次启动会请求打开现有实例的设置。首次运行也可用 `Cove.exe --preview` 在窗口里试用，`--desktop` 进入独立桌面，`--controls` 展开快捷设置。
 
 | 操作 | 交互 |
 | --- | --- |
-| 启动或切换应用 | 单击固定图标启动，没有在运行的应用才走启动路径。已有一个窗口则还原并激活，有多个则展开窗口列表 |
-| 切换指定窗口或再次启动 | 右键应用图标。Shift + 单击固定图标也会再次请求启动，单实例应用可能只激活原窗口 |
-| 刷新固定项 | F5 或预览空白区右键「刷新应用列表」。通常系统事件会自动同步 |
-| 桌面设置 | F2、Dock 倒数第二个蓝紫色调节图标或预览区右键「桌面设置」 |
-| 玻璃材质 | 「桌面设置 → 外观」可选液态、磨砂或纯色。默认液态模式下，关闭「过渡动画」可保留折射并停用随动高光 |
-| 手动换壁纸 | 「桌面设置 → 壁纸」、预览区右键「更换壁纸」或 Ctrl + O。「跟随系统壁纸」恢复当前系统背景。「Windows 背景设置」打开系统页面 |
-| 快捷设置 | 单击右上角网络、声音、电源、输入语言，或按 F3。点击面板中的条目或右键对应的顶栏图标进入 Windows 设置 |
-| 调整系统音量 | 拖动音量条、单击加减或静音，或把指针放在声音图标上滚动滚轮 |
-| 日历 | 单击右上角时间 |
-| 键盘 | 左右方向键或 Tab 移动焦点，Enter 或空格确认，F1 帮助，Esc 收起或退出 |
+| 找回收起的 Dock | 前台窗口遮挡时，指针停在工作区底边中间。Windows 任务栏常驻底部时，停在其上沿紧贴的工作区内。顶栏从屏幕上沿唤出。全屏时禁止边缘唤出 |
+| 设置和退出 | 单击 Dock 右起第二枚蓝紫色图标或 Cove 托盘图标。在「桌面」页切换窗口与桌面模式、多屏、智能避让、登录启动和临时自动隐藏任务栏。托盘右键也可切换模式或退出 |
+| 窗口与分组 | 悬停约 350 毫秒预览，单击切换或还原，再点前台单窗口应用可最小化。多窗口展开卡片。中键请求再开实例，右键查看菜单 |
+| 排序、合并、文件 | 把应用拖到另一个图标松手调整顺序，停留约 520 毫秒后松手成组。右键可解散或恢复系统顺序。把文件拖到支持的应用图标，可交由该应用打开 |
+| 快捷设置 | 单击右上角状态图标。可选输出设备、单独调节应用音量和静音、调节当前屏幕亮度、控制当前媒体。用「编辑」从十个入口中选四个，选中已在别处的入口会交换位置 |
+| 外观和壁纸 | 「外观」切换液态、磨砂、纯色。关闭过渡动画可停用随动反光。「壁纸」页可手动选择图片、恢复跟随系统，或进入 Windows 背景设置 |
+| 键盘 | Cove 获焦时，F2 设置、F3 快捷设置、F5 刷新、Ctrl + O 选图。Tab 或方向键移动焦点，回车确认，Esc 收起。没有注册全局搜索热键 |
 
-程序启动时读取 Windows 当前静态壁纸，支持 JPEG、PNG 和 BMP，统一居中填充。玻璃来自当前背景，不捕获其他应用窗口。任务栏顺序依赖 Explorer 的内部数据，格式未知时回退到当前用户的固定快捷方式，可能遗漏商店应用或顺序。部分应用的自定义窗口、多配置文件和跨桌面分组可能与任务栏不同。只有打开多窗口菜单时才读取相应的窗口标题，不记录或上传。
+**调节音量、默认输出、媒体和亮度会实际生效。** 网络连接、蓝牙配对与断开通过系统界面完成。设备电量仅在驱动提供可读数据时显示。默认音频切换依赖 Windows 非公开的 IPolicyConfig 接口，失败时保留声音设置入口。外屏亮度依赖硬件与 DDC/CI 支持。
+
+个人配置保存在 `%LOCALAPPDATA%\Cove\`，含所选壁纸路径、外观、Dock 排序与快捷按钮布局。图片选择只影响 Cove。玻璃折射取样自壁纸，桌面模式允许下层窗口微微透出。窗口缩略图由 DWM 按需显示，不保存缩略图。应用分组与固定顺序取决于 Windows 可读记录，Cove 的自定义排列不回写系统任务栏。
+
+仅在手动开启相应开关后，Cove 才会设置当前用户的登录启动项或请求系统任务栏自动隐藏。自动隐藏保留 Windows 边缘唤出，正常退出会还原，另有恢复进程处理主程序意外退出。强制结束整个进程树时可能需要在 Windows 任务栏设置中手动还原。
 
 ## 在本机测到了什么
 
-0.2.0-preview.2 默认开启液态玻璃。在本机 1440 × 810、125% 缩放下，接入真实应用与系统通知的 20 秒离屏静置平均私有工作集 **30.92 MiB**，平均整机 CPU **0.020%**，没有连续动画步。用固定图标模拟连续划过 Dock 12 秒，平均私有工作集 **31.87 MiB**，平均整机 CPU **0.156%**。两场景的内容不同，均未计入桌面合成，GPU 无有效样本。详见[同壁纸的材质与面板绘制对照](docs/performance.md)。
-
-0.1.0-preview.2 在 1440 × 810 离屏画布上重复打开和关闭桌面设置，动画帧间隔的第 95 百分位从 34.65 ms 降到 8.90 ms。开合时保留文字原尺寸，平移 20 DIP 并淡入或淡出。
-
-以下为 **预览版 1 的资源基线**。Windows 11 23H2，20 个逻辑处理器，1440 × 810 的 125% 离屏画布，单次采样均值如下。**实际桌面呈现和 DWM 成本未计入，GPU 无有效样本。**
-
-| 场景 | 私有工作集 | 私有提交量 | 整机 CPU |
-| --- | ---: | ---: | ---: |
-| 静置 60 秒 | 19.98 MiB | 24.61 MiB | 计时器未测出增量 |
-| 连续滑过 Dock 20 秒 | 26.06 MiB | 30.70 MiB | 0.176% |
-
-完整静置探针中没有动画步，仍有首帧和时钟绘制。连续运动时动画步间隔 P95 为 8.35 ms。详见[性能记录、限制和复现方法](docs/performance.md)，这些数据不能直接与各参考项目的宣传值对比。
+本机两个 2560 × 1380 工作区、125% 缩放下，面板收起时 15 秒平均私有工作集为 **73.88 MiB**，平均整机 CPU 为 **0.083%**。展开一个快捷设置面板时，10 秒采样分别为 **83.63 MiB** 与 **0.187%**。不含系统合成进程，GPU 无有效样本。详见[双屏桌面实测、离屏动画和测量方法](docs/performance.md)。工作区大小、显示器数量、设备、应用数量和系统事件都会影响结果。
 
 ## 项目文档
 
@@ -49,7 +36,7 @@
 
 ## 从源码构建
 
-需要 Windows 11 x64、.NET 10 SDK。建议使用 64 位 PowerShell 7，基准测试和打包脚本使用 PowerShell 7。SDK 可通过环境变量 `COVE_DOTNET` 指向 `dotnet.exe`，也可在本机 `.local/sdk.txt` 写入其绝对路径。未设置时使用 PATH。构建会按锁文件还原依赖。
+需要 Windows 11 x64、.NET 10 SDK。建议使用 64 位 PowerShell 7，基准测试和打包脚本使用 PowerShell 7。SDK 可通过环境变量 `COVE_DOTNET` 指向 `dotnet.exe`，也可在本机 `.local/sdk.txt` 写入其绝对路径。未设置时使用 PATH。构建会按锁文件还原依赖。使用 Windows SDK 10.0.19041.0 目标以接入 WinRT 媒体和设备信息。
 
 ```powershell
 pwsh -NoProfile -File .\build.ps1 -Test -Publish
@@ -62,7 +49,7 @@ pwsh -NoProfile -STA -File .\tools\Measure-Glass.ps1 -AssemblyPath .\.local\app\
 pwsh -NoProfile -File .\build.ps1 -Package
 ```
 
-发布输出在 `.local/app/`，便携包与 SHA-256 在 `.local/releases/`。只有显式指定 `-Render` 才会保存八张包含当前壁纸、应用图标和本机状态的本地截图，放在 `.local/preview/`。请在分享截图前检查个人内容。整个 `.local/`、构建中间文件和本机 SDK 路径均不提交到 Git。
+发布输出在 `.local/app/`，便携包与 SHA-256 在 `.local/releases/`。只有显式指定 `-Render` 才会保存九张包含当前壁纸、应用图标和本机状态的本地截图，放在 `.local/preview/`。请在分享截图前检查个人内容。整个 `.local/`、构建中间文件和本机 SDK 路径均不提交到 Git。
 
 ## 引用与参考
 
@@ -77,3 +64,5 @@ pwsh -NoProfile -File .\build.ps1 -Package
 交互参考 [macOS Dock 的应用菜单](https://support.apple.com/en-mt/guide/mac-help/mh35859/mac)、[Windows 快速设置与任务栏](https://support.microsoft.com/en-us/windows/experience/personalization/customize-the-taskbar-in-windows)和 [Windows 任务栏键盘操作](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows)。应用分组、图标和事件实现参考 [AppUserModelID](https://learn.microsoft.com/en-us/windows/win32/shell/appids)、[IShellItemImageFactory](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ishellitemimagefactory-getimage) 和 [SetWinEventHook](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwineventhook)。
 
 Windows 接口参考 Microsoft Learn 的 [PeekMessageW](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-peekmessagew)、[DwmFlush](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmflush)、[线程调度与 EcoQoS](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setthreadinformation)、[读取系统壁纸](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow)和[打开 Windows 设置](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings)。
+
+桌面层和控制中心参考 Microsoft 的 [分层窗口与透明区域](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features#layered-windows)、[局部更新](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-updatelayeredwindowinfo)、[任务栏自动隐藏](https://learn.microsoft.com/en-us/windows/win32/shell/abm-setstate)、[DWM 窗口缩略图](https://learn.microsoft.com/en-us/windows/win32/dwm/thumbnail-ovw)、[显示器亮度](https://learn.microsoft.com/en-us/windows/win32/api/highlevelmonitorconfigurationapi/nf-highlevelmonitorconfigurationapi-getmonitorbrightness)和[媒体会话](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager)。交互参考 [Seelen UI 窗口预览](https://github.com/eythaann/Seelen-UI/releases/tag/v2.8.11)、[YASB 音量组件](https://github.com/amnweb/yasb/blob/v2.0.9/docs/widgets/%28Widget%29-Volume.md)与 [Atrium 的玻璃错位反馈](https://github.com/wynter-yaxley/atrium-desktop/issues/385)。蓝牙驱动电量键参考 [windows-taskbar-battery](https://github.com/renanleonel/windows-taskbar-battery)。
