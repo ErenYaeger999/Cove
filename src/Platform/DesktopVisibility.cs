@@ -45,6 +45,23 @@ internal readonly record struct DesktopVisibility(bool FullScreen, bool DockCove
         _ => null
     };
 
+    // A restored browser can straddle the reserved band without owning focus.
+    // Only check an existing application handle when the pointer is in that band.
+    internal static bool UnderHeader(DockApp[] apps, Point pointer)
+    {
+        foreach (var app in apps)
+            foreach (var window in app.Windows)
+            {
+                nint hwnd = window.Handle;
+                if (IsIconic(hwnd) || !GetWindowRect(hwnd, out var r) ||
+                    !Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom).Contains(pointer)) continue;
+                if (DwmGetWindowAttribute(hwnd, 9, out var frame, 16) >= 0 &&
+                    !Rectangle.FromLTRB(frame.Left, frame.Top, frame.Right, frame.Bottom).Contains(pointer)) continue;
+                if (RunningApps.Matches(window)) return true;
+            }
+        return false;
+    }
+
     internal static DesktopVisibility Read(Rectangle display, Rectangle area, Rectangle dock, int headerHeight, DesktopVisibility previous)
     {
         nint hwnd = GetForegroundWindow();

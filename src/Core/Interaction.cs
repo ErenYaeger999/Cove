@@ -64,7 +64,7 @@ internal enum Command
     None, Close, About, Settings, Appearance, Wallpaper, Open, Follow, Personalize,
     Clear, Frost, Solid, Small, Medium, Large, Zoom, Animate, MenuBar,
     Input, Power, Volume, Network, Clock, SystemInput, SystemPower, SystemVolume, SystemNetwork,
-    Quiet, Louder, Mute, Previous, Next, More, Bin, Desktop, DesktopMode, SmartHide, AllScreens,
+    Quiet, Louder, Mute, Previous, Next, More, Bin, Desktop, DesktopMode, DockAutoHide, AllScreens,
     StartOnLogin, TaskbarHide, Exit, Icons = 100, App = 1000
 }
 
@@ -88,7 +88,12 @@ internal sealed class Interaction
     public Finish Material = Finish.Clear;
     public int SizeMode = 1;
     public bool Zoom = true, Animate = true, MenuBar = true;
-    public float Density => Math.Min((Width - 54) / (64 * Count + 56), SizeMode switch { 0 => .87f, 2 => 1.13f, _ => 1f });
+    private const float DockGap = 6, DockHeight = 76;
+    private static float MaxDensity(int sizeMode) => sizeMode switch { 0 => .87f, 2 => 1.13f, _ => 1f };
+    // Reserve the tallest resting Dock for this size, plus a 4 DIP clearance.
+    // Adding windows may compress its icons but must not move maximized windows.
+    internal static float ReservedDockHeight(int sizeMode) => DockGap + DockHeight * MaxDensity(sizeMode) + 4;
+    public float Density => Math.Min((Width - 54) / (64 * Count + 56), MaxDensity(SizeMode));
     public int Hover { get; private set; } = -1;
     public int Selected { get; private set; } = -1;
     public Pane Panel { get; private set; }
@@ -97,8 +102,9 @@ internal sealed class Interaction
     public readonly Spring Focus = new();
     public bool Moving => Strength.Moving || Focus.Moving || Reveal.Moving;
     public float Pitch => 64 * Density;
-    public float DockY => Height - 19 - 38 * Density;
-    public RectangleF Dock => new(Width / 2 - (32 * Count + 28) * Density, DockY - 38 * Density, (64 * Count + 56) * Density, 76 * Density);
+    public float DockY => Height - DockGap - DockHeight * Density / 2;
+    public RectangleF Dock => new(Width / 2 - (32 * Count + 28) * Density, Height - DockGap - DockHeight * Density,
+        (64 * Count + 56) * Density, DockHeight * Density);
     public float Center(int i) => Width / 2 + ((i - (Count - 1) * .5f) * 64 + (i == 0 ? -14 : i == Count - 1 ? 14 : 0)) * Density;
 
     public void Layout(float width, float height)

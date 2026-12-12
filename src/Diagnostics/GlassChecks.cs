@@ -12,6 +12,7 @@ internal static class GlassChecks
         using var circle = Glass.Round(new(0, 0, 32, 32), 16);
         Require(!circle.IsVisible(2, 2) && circle.IsVisible(16, 1), "round control radius");
         CheckTransparentFade();
+        CheckDesktopMaterial();
         foreach (float scale in new[] { .75f, 1.25f, 1.875f })
         {
             CheckPanelFade(scale);
@@ -69,6 +70,32 @@ internal static class GlassChecks
         scene.Act(Command.Animate);
         scene.Act(Command.Frost);
         Require(scene.MoveLight(point).IsEmpty, "no moving light on frost");
+    }
+
+    private static void CheckDesktopMaterial()
+    {
+        static Bitmap Example(Color color, Finish finish, bool blur)
+        {
+            using var scene = new Scene();
+            scene.ApplyOptions(new DesktopOptions { Material = finish, Animate = false, MenuBar = false });
+            scene.SetBackdrop(blur);
+            var wall = new Bitmap(1000, 720, Glass.Argb);
+            using (var canvas = Graphics.FromImage(wall)) canvas.Clear(color);
+            scene.SetBackground(wall, 1, true);
+            scene.Act(Command.Desktop);
+            return scene.Snapshot();
+        }
+        foreach (var material in new[] { Finish.Clear, Finish.Frost })
+        {
+            using var red = Example(Color.Red, material, true);
+            using var blue = Example(Color.Blue, material, true);
+            using var fallback = Example(Color.Red, material, false);
+            for (int y = 0; y < red.Height; y += 11)
+                for (int x = 0; x < red.Width; x += 17)
+                    Require(red.GetPixel(x, y) == blue.GetPixel(x, y), "desktop glass leaked wallpaper");
+            int a = red.GetPixel(705, 280).A;
+            Require(a is > 75 and < 250 && fallback.GetPixel(705, 280).A > a, "desktop glass contrast fallback");
+        }
     }
 
     private static void CheckTransparentFade()

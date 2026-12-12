@@ -33,6 +33,7 @@ internal static class PreviewChecks
             {
                 scene.Act(Command.Small + size);
                 scene.Act(Command.Clear + size);
+                Expect(Math.Abs(s.Dock.Bottom - s.Height + 6) < .001f, "Dock bottom gap drifted with scaling.");
                 for (int i = 0; i < 9; i++)
                 {
                     float cx = s.Center(i);
@@ -52,6 +53,9 @@ internal static class PreviewChecks
                 float x = Math.Clamp(s.Center(7) - 181, 26, s.Width - 388);
                 float y = s.Dock.Top - 452;
                 var anchor = scene.PanelDirty;
+                scene.Act(scene.Hit(Pixel(x + 181, y + 80)));
+                Expect(scene.Hit(Pixel(x + 78, y + 174)) == Command.DockAutoHide &&
+                    scene.Hit(Pixel(x + 316, y + 174)) == Command.DockAutoHide, "Dock auto-hide row misses label or switch.");
                 scene.Act(scene.Hit(Pixel(x + 101, y + 80)));
                 Expect(s.Panel == Pane.Appearance && !s.Moving, "Appearance tab re-opened panel.");
                 using (scene.Snapshot()) { }

@@ -49,6 +49,7 @@ internal sealed partial class PreviewWindow : Form
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
+        SyncBackdrop();
         if (probe != null) ClientSize = new Size(1440, 810);
         if (probe is null or "live") scene.SetApps([], new());
         if (scene.Options.WallpaperPath is string path && wallpaper.Select(path, IsDesktop ? display.Size : ClientSize) is { } selected)
@@ -171,6 +172,12 @@ internal sealed partial class PreviewWindow : Form
     {
         base.OnMouseMove(e);
         if (!Ready || Suspended) return;
+        if (IsDesktop && scene.HeaderReveal.Target == 1 && e.Y < scene.HeaderDirty.Height &&
+            Environment.TickCount64 >= nextHeaderCheck)
+        {
+            nextHeaderCheck = Environment.TickCount64 + 32;
+            EvaluateVisibility(pointerOnly: true);
+        }
         var shine = scene.MoveLight(e.Location);
         if (!shine.IsEmpty) Invalidate(shine);
         if (draggingVolume)
@@ -357,6 +364,7 @@ internal sealed partial class PreviewWindow : Form
         if (disposing && !stopping)
         {
             revealTimer.Dispose();
+            backdrop?.Dispose();
             layer?.Dispose();
             DisposeQuickControls();
             DisconnectShell();

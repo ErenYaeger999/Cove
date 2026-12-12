@@ -7,7 +7,7 @@ namespace Cove;
 internal sealed record DesktopOptions
 {
     public bool Desktop { get; init; } = true;
-    public bool SmartHide { get; init; } = true;
+    public bool DockAutoHide { get; init; }
     public bool AllScreens { get; init; } = true;
     public bool HideTaskbar { get; init; }
     public bool StartOnLogin { get; init; }

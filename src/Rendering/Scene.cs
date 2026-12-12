@@ -8,6 +8,9 @@ internal sealed partial class Scene : IDisposable
 {
     internal readonly Interaction State = new();
     internal float Scale { get; private set; }
+    internal const float HeaderHeight = 35;
+    internal static float FitScale(Size size, float dpi) =>
+        MathF.Min(dpi, Math.Min(size.Width / 808f, size.Height / 608f));
     private sealed class Backdrop(Bitmap pixels)
     {
         internal readonly Bitmap Pixels = pixels;
@@ -40,6 +43,23 @@ internal sealed partial class Scene : IDisposable
     private static readonly Color Blue = Color.FromArgb(18, 91, 220);
     internal long Frames { get; private set; }
     internal bool HasPanel => State.Panel != Pane.None;
+    private bool nativeBlur;
+    internal void SetBackdrop(bool enabled)
+    {
+        if (nativeBlur == enabled) return;
+        nativeBlur = enabled;
+        InvalidateMaterial();
+    }
+    internal Rectangle DockSurface
+    {
+        get
+        {
+            var rect = Physical(State.Dock);
+            rect.Y += (int)MathF.Round((Wall.Height - rect.Y + 100 * Scale) * (1 - DockReveal.Value));
+            return rect;
+        }
+    }
+    internal Rectangle PopupSurface => panelArea with { Y = panelArea.Y + PanelOffset };
     internal Rectangle DockDirty => Rectangle.FromLTRB((int)((State.Dock.Left - 150) * Scale),
         (int)((State.Dock.Top - 95) * Scale), (int)((State.Dock.Right + 150) * Scale), Wall.Height);
 
@@ -49,7 +69,7 @@ internal sealed partial class Scene : IDisposable
         background = new Backdrop(bitmap);
         FollowsSystem = system;
         Fallback = fallback;
-        Scale = MathF.Min(dpi, Math.Min(bitmap.Width / 808f, bitmap.Height / 608f));
+        Scale = FitScale(bitmap.Size, dpi);
         State.Layout(bitmap.Width / Scale, bitmap.Height / Scale);
         LayoutApps();
         InvalidateMaterial();
@@ -168,7 +188,7 @@ internal sealed partial class Scene : IDisposable
             : Color.FromArgb(Options.Desktop ? 175 : 99, 10, 17, 40);
         using var tint = new LinearGradientBrush(new RectangleF(-1, 0, w + 2, 36), Scrim(darkLeft), Scrim(darkRight), 0f);
         tint.Blend = new Blend { Positions = [0, .34f, .66f, 1], Factors = [0, 0, 1, 1] };
-        g.FillRectangle(tint, 0, 0, w, 35);
+        g.FillRectangle(tint, 0, 0, w, HeaderHeight);
         Color left = darkLeft ? Ink : Color.White, right = darkRight ? Ink : Color.White;
         Logo(g, 19, 7, 21, left);
         Text(g, "Cove", 45, 17, 15, left, true);
@@ -184,24 +204,14 @@ internal sealed partial class Scene : IDisposable
         Setup(g);
         float r = d.Height * .46f;
         Glass.Shadow(g, new(pad, pad, d.Width, d.Height), r, Scale);
-        using var slab = Glass.Bake(Wall, d, r, Scale, State.Material);
-        DrawMaterial(g, slab, pad);
+        using var slab = Material(d, r, false);
+        g.DrawImageUnscaled(slab, pad, pad);
     }
 
-    // Let a small amount of the live scene show through without reading other
-    // windows. Only the wallpaper contributes to the cached refraction.
-    private void DrawMaterial(Graphics g, Bitmap slab, int pad)
-    {
-        if (!Options.Desktop || State.Material != Finish.Clear)
-        {
-            g.DrawImageUnscaled(slab, pad, pad);
-            return;
-        }
-        using var opacity = new ImageAttributes();
-        opacity.SetColorMatrix(new ColorMatrix { Matrix33 = .89f });
-        g.DrawImage(slab, new Rectangle(pad, pad, slab.Width, slab.Height),
-            0, 0, slab.Width, slab.Height, GraphicsUnit.Pixel, opacity);
-    }
+    private Bitmap Material(Rectangle rect, float radius, bool popup) =>
+        Options.Desktop && State.Material != Finish.Solid
+            ? Glass.Coating(rect.Size, radius, Scale, State.Material, popup, nativeBlur)
+            : Glass.Bake(Wall, rect, radius, Scale, State.Material, popup);
 
     public void Paint(Graphics g, Rectangle dirty)
     {
@@ -235,7 +245,7 @@ internal sealed partial class Scene : IDisposable
         {
             if (plate == null) BakePlate();
             var d = Physical(State.Dock);
-            g.TranslateTransform(0, MathF.Round((Wall.Height - d.Y + 100 * Scale) * (1 - DockReveal.Value)));
+            g.TranslateTransform(0, DockSurface.Y - d.Y);
             int pad = (plate!.Width - d.Width) / 2;
             g.DrawImageUnscaled(plate, d.X - pad, d.Y - pad);
             Reflect(g, d, d.Height * .46f);

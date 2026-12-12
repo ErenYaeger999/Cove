@@ -9,20 +9,22 @@ internal sealed partial class PreviewWindow
     private readonly bool isDesktop;
     private readonly Rectangle display;
     private DesktopSurface? layer;
+    private DesktopBackdrop? backdrop;
     private readonly Timer revealTimer = new();
-    private long dockUntil, topUntil, dockEntered, topEntered, nextGeometry;
+    private long nextGeometry, nextHeaderCheck;
+    private readonly DockRevealTrigger trigger = new();
     private DesktopVisibility occlusion;
     private bool inDialog;
     private bool pendingPaint;
     private Rectangle topDamage, dockDamage, contentDamage;
     private bool IsDesktop => isDesktop;
 
-    internal PreviewWindow(DesktopSession session, DesktopOptions options, Screen screen) : this()
+    internal PreviewWindow(DesktopSession session, DesktopOptions options, Rectangle display, Rectangle area) : this()
     {
         this.session = session;
         scene.ApplyOptions(options);
         isDesktop = options.Desktop;
-        display = screen.Bounds;
+        this.display = display;
         if (!IsDesktop) return;
         Text = "Cove   ·   桌面";
         MinimumSize = Size.Empty;
@@ -30,7 +32,7 @@ internal sealed partial class PreviewWindow
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None;
-        Bounds = screen.WorkingArea;
+        Bounds = area;
         TopMost = true;
         SetStyle(ControlStyles.OptimizedDoubleBuffer, false);
         revealTimer.Tick += (_, _) => EvaluateVisibility(pointerOnly: true);
@@ -73,13 +75,21 @@ internal sealed partial class PreviewWindow
         if (!Visible) Show();
         if (IsDesktop)
         {
-            dockUntil = topUntil = Environment.TickCount64 + 900;
-            scene.RevealBars(true, true, 1);
+            scene.RevealBars(true, scene.State.MenuBar && !occlusion.HeaderCovered, 1);
             TopMost = true;
         }
         Activate();
         if (scene.HasPanel && scene.State.Reveal.Target > 0) Run(Command.Close);
         Run(cmd);
+        Invalidate();
+    }
+
+    internal void SyncBackdrop()
+    {
+        if (!IsDesktop || stopping || IsDisposed) return;
+        backdrop?.Dispose();
+        backdrop = session?.Composition.Create();
+        scene.SetBackdrop(backdrop != null);
         Invalidate();
     }
 
@@ -92,6 +102,17 @@ internal sealed partial class PreviewWindow
             {
                 layer?.Dispose();
                 layer = new DesktopSurface(ClientSize);
+            }
+            if (backdrop != null)
+            {
+                try { backdrop.Present(Handle, Bounds, scene); }
+                catch (Exception e) when (DesktopComposition.Unsupported(e))
+                {
+                    backdrop.Dispose();
+                    backdrop = null;
+                    scene.SetBackdrop(false);
+                    dirty = ClientRectangle;
+                }
             }
             layer.Present(Handle, scene, dirty);
         }
@@ -155,31 +176,20 @@ internal sealed partial class PreviewWindow
             scene.State.Dock.Width * scene.Scale, scene.State.Dock.Height * scene.Scale));
         long now = Environment.TickCount64;
         bool refresh = !pointerOnly || now >= nextGeometry;
-        var current = refresh ? DesktopVisibility.Read(display, Bounds, dock, scene.HeaderDirty.Height, occlusion) : occlusion;
+        int height = (int)Math.Ceiling(Scene.HeaderHeight * scene.Scale);
+        var current = refresh ? DesktopVisibility.Read(display, Bounds, dock, height, occlusion) : occlusion;
         if (refresh) nextGeometry = now + 430;
         var p = PointToClient(Cursor.Position);
         bool hold = scene.HasPanel || DockInteractionActive || inDialog || Capture;
-        bool smart = scene.Options.SmartHide;
-        bool edge = p.X >= dock.Left - 10 && p.X < dock.Right + 10 &&
-            p.Y >= Height - 8 && p.Y < Height;
-        bool topEdge = p.X >= 0 && p.X < Width && p.Y >= 0 && p.Y < 7;
-        bool nearDock = p.X > dock.Left - 15 && p.X < dock.Right + 15 && p.Y >= dock.Top - 42 * scene.Scale && p.Y < Height;
-        bool nearTop = p.X >= 0 && p.X < Width && p.Y >= 0 && p.Y < scene.HeaderDirty.Height + 10;
-
-        static bool Reveal(long time, bool atEdge, bool near, bool shown, ref long entered, ref long until)
-        {
-            if (!atEdge) entered = 0;
-            else if (entered == 0) entered = time;
-            if ((atEdge && time - entered >= 100) || (shown && near)) until = time + 390;
-            return time < until;
-        }
-        bool dockVisible = !smart || !current.DockCovered || hold ||
-            Reveal(now, edge, nearDock, scene.DockReveal.Target == 1 && !initial, ref dockEntered, ref dockUntil);
-        bool topVisible = !smart || !current.HeaderCovered || hold ||
-            Reveal(now, topEdge, nearTop, scene.HeaderReveal.Target == 1 && !initial, ref topEntered, ref topUntil);
+        bool auto = scene.Options.DockAutoHide;
+        bool dockVisible = trigger.Visible(now, auto, current.FullScreen, hold, p, ClientSize, dock, scene.Scale);
+        // A manually positioned window can still extend into the reserved strip.
+        // Never deploy a mouse-catching trigger over its tabs.
+        bool topVisible = scene.State.MenuBar && !current.HeaderCovered;
+        if (topVisible && ClientRectangle.Contains(p) && p.Y < height &&
+            DesktopVisibility.UnderHeader(scene.Apps, PointToScreen(p))) topVisible = false;
         if (current.FullScreen)
         {
-            dockEntered = topEntered = dockUntil = topUntil = 0;
             dockVisible = topVisible = false;
             if (!occlusion.FullScreen || initial)
             {
@@ -194,20 +204,23 @@ internal sealed partial class PreviewWindow
         if (!dockVisible && scene.State.Hover >= 0) scene.State.Leave();
         bool changed = (scene.DockReveal.Target == 1) != dockVisible || (scene.HeaderReveal.Target == 1) != topVisible;
         scene.RevealBars(dockVisible, topVisible, current.FullScreen || initial ? 1 : 0);
+        if (!topVisible) scene.HeaderReveal.Snap();
         if (changed || wasFull != current.FullScreen)
         {
             Invalidate(scene.HeaderDirty);
             Invalidate(scene.DockDirty);
         }
         if (!current.FullScreen && wasFull) TopMost = true;
-        int interval = current.FullScreen ? 900 :
-            smart && (current.DockCovered || current.HeaderCovered) ? 90 : 550;
+        int interval = current.FullScreen ? 900 : auto ? 65 : 550;
         if (revealTimer.Interval != interval) revealTimer.Interval = interval;
     }
 
     private bool DesktopMessage(ref Message m)
     {
         if (!IsDesktop || stopping || !Ready) return false;
+        if ((m.Msg == 0x18 && m.WParam == 0) || (m.Msg == 5 && m.WParam == 1))
+            backdrop?.Hide(); // WM_SHOWWINDOW / SIZE_MINIMIZED
+        if (m.Msg == 0x18 && m.WParam != 0) Invalidate();
         if (m.Msg == 0x21 && !scene.HasPanel) // WM_MOUSEACTIVATE
         {
             var hit = scene.Hit(PointToClient(Cursor.Position));

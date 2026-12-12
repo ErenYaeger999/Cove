@@ -86,7 +86,7 @@ internal sealed partial class Scene
     internal Command Hit(Point pixel)
     {
         float x = pixel.X / Scale, y = pixel.Y / Scale;
-        if (State.MenuBar && HeaderReveal.Value == 1 && y < 35)
+        if (State.MenuBar && HeaderReveal.Value == 1 && y < HeaderHeight)
         {
             if (x >= 12 && x < 104) return Command.About;
             for (Command cmd = Command.Input; cmd <= Command.Clock; cmd++) if (Hotspot(cmd).Contains(x, y)) return cmd;
@@ -116,8 +116,8 @@ internal sealed partial class Scene
     }
     internal Command Focused => !HasPanel || keyboard < 0 || keyboard >= buttons.Count ? Command.None : buttons[keyboard].action;
 
-    // A liquid panel samples the wallpaper at its final screen position. Fade it
-    // in place so that even the refracted edges remain registered on reversal.
+    // Liquid panels fade at their final screen position to keep the backdrop
+    // aligned, including when the animation reverses.
     // Other materials retain their slide. Draw and hit test the same pixel offset.
     private float PanelTravel => State.Material == Finish.Clear ? 0 : SlideDistance * Scale;
     private int PanelOffset => (int)MathF.Round(PanelTravel * (1 - State.Reveal.Value));
@@ -142,14 +142,14 @@ internal sealed partial class Scene
         using var g = Graphics.FromImage(frame);
         Setup(g);
         Glass.Shadow(g, new Rectangle(pad, pad, panelArea.Width, panelArea.Height), 30 * Scale, Scale);
-        using var material = Glass.Bake(Wall, panelArea, 30 * Scale, Scale, State.Material, true);
+        using var material = Material(panelArea, 30 * Scale, true);
         if (builtPane == Pane.Controls && State.Material == Finish.Clear)
         {
             using var source = (Bitmap)material.Clone();
             foreach (var row in ControlRows())
                 Glass.RefractInset(source, material, Physical(row), RowRadius * Scale, Scale);
         }
-        DrawMaterial(g, material, pad);
+        g.DrawImageUnscaled(material, pad, pad);
         return frame;
     }
 
@@ -206,9 +206,10 @@ internal sealed partial class Scene
                 buttons.Add((r, first + i));
             }
         }
-        void Toggle(float yy, string name, bool on, Command action)
+        void Toggle(float yy, string name, bool on, Command action, string? detail = null)
         {
             Text(g, name, 24, yy, 15, Ink);
+            if (detail != null) Text(g, detail, w - 80, yy, 12, Muted, false, StringAlignment.Far);
             Glass.Fill(g, new(w - 66, yy - 12, 43, 24), 12, on ? Blue : Color.FromArgb(125, 64, 78, 100));
             Glass.Lens(g, new(w - 63 + (on ? 19 : 0), yy - 9, 18, 18), 9, 245, true);
             buttons.Add((new(18, yy - 20, w - 36, 40), action));
@@ -267,11 +268,12 @@ internal sealed partial class Scene
                 break;
             case Pane.Desktop:
                 Toggle(131, "独立桌面模式", Options.Desktop, Command.DesktopMode);
-                Toggle(174, "窗口遮挡时自动避让", Options.SmartHide, Command.SmartHide);
+                Toggle(174, "自动隐藏 Dock", Options.DockAutoHide, Command.DockAutoHide,
+                    Options.DockAutoHide ? "鼠标移至屏幕底边唤出" : "保持常显");
                 Toggle(217, "在所有显示器上显示", Options.AllScreens, Command.AllScreens);
                 Toggle(260, "登录后启动 Cove", Options.StartOnLogin, Command.StartOnLogin);
                 Toggle(303, "隐藏 Windows 任务栏", Options.HideTaskbar, Command.TaskbarHide);
-                Text(g, Options.Desktop ? "全屏时不唤出  ·  退出时恢复任务栏" : "避让和任务栏选项在桌面模式下生效", 24, 335, 12, Muted);
+                Text(g, Options.Desktop ? "全屏时不唤出  ·  退出时恢复任务栏" : "自动隐藏和任务栏选项在桌面模式下生效", 24, 335, 12, Muted);
                 Button(new(22, 351, 318, 34), "退出 Cove", Command.Exit);
                 break;
             case Pane.Wallpaper:

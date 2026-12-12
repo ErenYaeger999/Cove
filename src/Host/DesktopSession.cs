@@ -5,7 +5,7 @@ using Timer = System.Windows.Forms.Timer;
 namespace Cove;
 
 // One message loop, one tray exit and one settings owner for all displays.
-internal sealed class DesktopSession : ApplicationContext
+internal sealed partial class DesktopSession : ApplicationContext
 {
     private const string Instance = @"Local\Cove.Desktop.0";
     private readonly EventWaitHandle activate = new(false, EventResetMode.AutoReset, Instance + ".Settings");
@@ -14,6 +14,7 @@ internal sealed class DesktopSession : ApplicationContext
     private readonly RegisteredWaitHandle settingsWatch, controlsWatch, restoreWatch;
     private readonly List<PreviewWindow> windows = [];
     private readonly TaskbarLease taskbar = new();
+    internal readonly DesktopComposition Composition = new();
     private readonly NotifyIcon tray = new();
     private readonly ContextMenuStrip menu = new();
     private readonly Timer displays = new() { Interval = 340 };
@@ -59,6 +60,10 @@ internal sealed class DesktopSession : ApplicationContext
             StartOnLogin = DesktopOptions.StartupConfigured()
         };
         _ = dispatcher.Handle;
+        Composition.EffectsChanged += () => Post(() =>
+        {
+            foreach (var window in windows) window.SyncBackdrop();
+        });
         using var art = Artwork.Make(7, 32);
         nint pointer = art.GetHicon();
         try { icon = (Icon)Icon.FromHandle(pointer).Clone(); }
@@ -75,7 +80,7 @@ internal sealed class DesktopSession : ApplicationContext
         menu.Opening += (_, _) => toggle.Text = options.Desktop ? "切换到窗口预览" : "切换到独立桌面";
         menu.Items.Add("退出 Cove", null, (_, _) => ExitThread());
         tray.Visible = true;
-        displays.Tick += (_, _) => { displays.Stop(); if (options.Desktop) Rebuild(); };
+        displays.Tick += (_, _) => { displays.Stop(); if (options.Desktop) Rebuild(checkOnly: true); };
         SystemEvents.DisplaySettingsChanged += DisplayChanged;
         SystemEvents.PowerModeChanged += PowerChanged;
         settingsWatch = Watch(activate, Command.Settings);
@@ -119,25 +124,28 @@ internal sealed class DesktopSession : ApplicationContext
 
     internal void CheckDisplays()
     {
-        if (!displays.Enabled) displays.Start();
+        if (!exiting && !displays.Enabled) displays.Start();
     }
 
-    private void Rebuild(bool reopen = false)
+    private void Rebuild(bool reopen = false, bool checkOnly = false)
     {
         if (rebuilding || exiting) return;
         rebuilding = true;
         try
         {
+            var layout = UpdateLayout();
+            if (checkOnly && lastLayout.SequenceEqual(layout)) return;
+            lastLayout = layout;
             CloseWindows();
-            var monitors = options.Desktop && options.AllScreens ? Screen.AllScreens : [Screen.PrimaryScreen!];
-            foreach (var screen in monitors.OrderByDescending(s => s.Primary))
+            foreach (var screen in layout)
             {
-                var window = new PreviewWindow(this, options, screen);
+                var window = new PreviewWindow(this, options, screen.Display, screen.Area);
                 window.FormClosed += (_, _) => { if (!rebuilding && !exiting) Post(ExitThread); };
                 windows.Add(window);
                 window.Show();
             }
             if (reopen) Open(Command.Desktop);
+            if (options.Desktop) CheckDisplays();
         }
         finally { rebuilding = false; }
     }
@@ -169,7 +177,7 @@ internal sealed class DesktopSession : ApplicationContext
         var next = command switch
         {
             Command.DesktopMode => options with { Desktop = !options.Desktop },
-            Command.SmartHide => options with { SmartHide = !options.SmartHide },
+            Command.DockAutoHide => options with { DockAutoHide = !options.DockAutoHide },
             Command.AllScreens => options with { AllScreens = !options.AllScreens },
             Command.TaskbarHide => options with { HideTaskbar = !options.HideTaskbar },
             Command.StartOnLogin => options with { StartOnLogin = !options.StartOnLogin },
@@ -179,11 +187,23 @@ internal sealed class DesktopSession : ApplicationContext
         bool rebuild = next.Desktop != options.Desktop || (next.Desktop &&
             (next.AllScreens != options.AllScreens || next.HideTaskbar != options.HideTaskbar));
         bool reload = next.WallpaperPath != options.WallpaperPath;
+        bool resize = next.DockAutoHide != options.DockAutoHide || next.MenuBar != options.MenuBar ||
+            next.SizeMode != options.SizeMode;
         options = next;
         if (rebuild) UpdateLease();
         if (!options.Write(DesktopOptions.Location)) Warning("无法保存设置，本次更改仅在本次运行生效。");
         if (rebuild) Post(() => Rebuild(source != null));
-        else foreach (var window in windows) window.UpdateOptions(options, reload && window != source);
+        else
+        {
+            foreach (var window in windows) window.UpdateOptions(options, reload && window != source);
+            if (resize && options.Desktop) Post(() =>
+            {
+                // Explorer can publish the secondary monitor's new work area
+                // one message later. Apply the lease now and measure after debounce.
+                UpdateLayout();
+                CheckDisplays();
+            });
+        }
     }
 
     protected override void ExitThreadCore()
@@ -191,6 +211,7 @@ internal sealed class DesktopSession : ApplicationContext
         if (exiting) return;
         exiting = true;
         tray.Visible = false;
+        ClearLayout();
         taskbar.Dispose();
         CloseWindows();
         base.ExitThreadCore();
@@ -209,9 +230,11 @@ internal sealed class DesktopSession : ApplicationContext
             activate.Dispose();
             controls.Dispose();
             restore.Dispose();
+            ClearLayout();
             displays.Dispose();
             taskbar.Dispose();
             CloseWindows();
+            Composition.Dispose();
             tray.Dispose();
             menu.Dispose();
             icon.Dispose();

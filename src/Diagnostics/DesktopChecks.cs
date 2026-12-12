@@ -46,14 +46,41 @@ internal static class DesktopChecks
             DesktopVisibility.ShellVisibility("ordinary", covered) == null, "desktop and application focus");
     }
 
+    private static void CheckDockGeometry()
+    {
+        var state = new Interaction();
+        state.Layout(808, 608);
+        foreach (var (size, expected) in new[] { (0, 76.12f), (1, 86f), (2, 95.88f) })
+        {
+            state.SizeMode = size;
+            state.SetCount(6);
+            float reserved = Interaction.ReservedDockHeight(size);
+            Check(Math.Abs(reserved - expected) < .001f, "reserved Dock height");
+            Check(Math.Abs(state.Dock.Top - (state.Height - reserved) - 4) < .001f, "resting top clearance");
+            foreach (var count in new[] { 6, state.MaxSlots, 9 })
+            {
+                state.SetCount(count);
+                Check(Math.Abs(state.Dock.Bottom - (state.Height - 6)) < .001f, "Dock bottom gap");
+                Check(state.Dock.Top >= state.Height - reserved + 3.999f, "Dock exceeds reserved area");
+            }
+        }
+    }
+
     internal static void Run()
     {
         CheckVisibility();
-        var data = new DesktopOptions { Desktop = true, Animate = false, SizeMode = 2, SmartHide = false };
+        CheckDockGeometry();
+        CheckEdges();
+        Check(!new DesktopOptions().DockAutoHide, "Dock should stay visible by default");
+        var data = new DesktopOptions { Desktop = true, Animate = false, SizeMode = 2, DockAutoHide = true };
         string file = Path.Combine(Path.GetTempPath(), "Cove-check-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
             Check(data.Write(file) && DesktopOptions.Read(file) == data, "options round trip");
+            File.WriteAllText(file, """{"SmartHide":true,"Animate":false,"SizeMode":2,"Material":1,"MenuBar":false}""");
+            var migrated = DesktopOptions.Read(file);
+            Check(migrated == (data with { DockAutoHide = false, Material = Finish.Frost, MenuBar = false }),
+                "old window avoidance must not opt into auto-hide or reset preferences");
             File.WriteAllText(file, "{");
             Check(DesktopOptions.Read(file) == new DesktopOptions(), "malformed options");
         }
@@ -86,11 +113,37 @@ internal static class DesktopChecks
         scene.RevealBars(true, true, 0);
         scene.Act(Command.Desktop);
         Check(scene.State.Panel == Pane.Desktop && !scene.Sliding, "desktop options panel");
-        foreach (var action in new[] { Command.DesktopMode, Command.SmartHide, Command.AllScreens, Command.StartOnLogin, Command.TaskbarHide, Command.Exit })
+        foreach (var action in new[] { Command.DesktopMode, Command.DockAutoHide, Command.AllScreens, Command.StartOnLogin, Command.TaskbarHide, Command.Exit })
         {
             var available = false;
             for (int i = 0; i < 12; i++) { scene.FocusNext(1); if (scene.Focused == action) { available = true; break; } }
             Check(available, "unreachable " + action);
+            if (action == Command.DockAutoHide)
+            {
+                scene.ApplyOptions(data with { DockAutoHide = false });
+                Check(!scene.Options.DockAutoHide && scene.Focused == action, "auto-hide toggle lost keyboard focus");
+            }
         }
+    }
+
+    private static void CheckEdges()
+    {
+        var work = new Rectangle(-1920, 44, 1920, 900);
+        var upper = new Rectangle(-1920, 0, 1920, 44);
+        var lower = new Rectangle(-1920, 944, 1920, 96);
+        Check(DesktopSession.IncludeEdges(work, upper, lower) == new Rectangle(-1920, 0, 1920, 1040),
+            "lost native taskbar clearance");
+        Check(DesktopSession.IncludeEdges(work, upper, default).Bottom == work.Bottom, "auto-hide occupied space");
+        Check(DesktopSession.IncludeEdges(work, default, lower).Top == work.Top, "unrequested top margin");
+        var trigger = new DockRevealTrigger();
+        var dock = new Rectangle(150, 918, 700, 76);
+        bool At(int time, int x, int y, bool auto = true, bool full = false, bool hold = false) =>
+            trigger.Visible(time, auto, full, hold, new Point(x, y), new Size(1000, 1000), dock, 1);
+        Check(At(0, 500, 200, false) && !At(1, 500, 950), "default and auto-hide");
+        Check(!At(2, 250, 999) && !At(62, 250, 999) && At(120, 250, 999), "edge dwell");
+        Check(At(370, 240, 952) && At(550, 240, 490) && !At(880, 240, 490), "pointer grace");
+        Check(!At(900, 250, 1000) && !At(1200, 250, 1000), "adjacent screen");
+        Check(At(1250, 250, 450, hold: true) && !At(1260, 250, 999, full: true, hold: true) &&
+            !At(1300, 250, 999), "full screen reset");
     }
 }

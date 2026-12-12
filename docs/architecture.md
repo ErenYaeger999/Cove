@@ -1,6 +1,6 @@
 # Cove 架构与设计决策
 
-当前基线为 [`0.3.0-preview.2`](../Directory.Build.props)，面向 Windows 11 x64。独立桌面模式将程序坞和顶栏绘制到每个目标显示器的透明窗口，窗口预览模式保留带壁纸的普通窗口。两种模式共用应用分组、系统状态、交互与玻璃渲染。Windows 仍管理原任务栏和固定项。
+当前基线为 [`0.3.0-preview.3`](../Directory.Build.props)，面向 Windows 11 x64。独立桌面模式将程序坞和顶栏绘制到每个目标显示器的透明窗口，窗口预览模式保留带壁纸的普通窗口。两种模式共用应用分组、系统状态、交互与玻璃轮廓。Windows 仍管理原任务栏和固定项。
 
 ## 代码边界
 
@@ -9,6 +9,8 @@ flowchart TD
     Entry["Program 入口"] --> Session["DesktopSession / 托盘与配置"]
     Session --> Host["PreviewWindow / 每屏一个宿主"]
     Session --> Lease["TaskbarLease / 可选自动隐藏及恢复进程"]
+    Session --> Edges["EdgeReservations / 各屏 AppBar"]
+    Host --> Blur["DesktopBackdrop / 系统背景模糊"]
     Host --> Surface["DesktopSurface / 透明桌面层"]
     Entry --> Tests["Diagnostics / 离屏测量与回归测试"]
     Tests --> Host
@@ -43,11 +45,13 @@ Windows Forms 提供窗口和消息泵，WPF 的图像接口负责调用 WIC，�
 
 ## 桌面会话与恢复
 
-[DesktopSession](../src/Host/DesktopSession.cs) 在当前 Windows 会话内用命名互斥量限制实例数，维护一个托盘入口和一套桌面选项。再次普通启动会通知已有实例打开设置。`--controls` 请求快捷设置，重复的登录启动请求直接返回。显示设置变化和睡眠恢复通知经 340 ms 合并后重建桌面窗口。
+[DesktopSession](../src/Host/DesktopSession.cs) 在当前 Windows 会话内用命名互斥量限制实例数，维护一个托盘入口和一套桌面选项。再次普通启动会通知已有实例打开设置。`--controls` 请求快捷设置，重复的登录启动请求直接返回。显示设置变化和睡眠恢复通知经 340 ms 合并后复核布局，仅在屏幕、可绘制范围或 DPI 变化时重建。
+
+[DesktopLayout](../src/Host/DesktopLayout.cs) 按物理屏幕坐标持有 [EdgeReservations](../src/Platform/EdgeReservations.cs)。启用的顶栏与常显 Dock 各用一个不显示、不激活的 AppBar 窗口，分别注册、查询、按目标厚度预留，收到位置变化通知后合并处理。顶栏为 35 DIP。底部为 76 DIP × 密度上限，加上方 4 DIP 和下方 6 DIP。动态图标数量、放大及弹窗不改变工作区。Explorer 重启后重新注册，取消常显、切换预览或退出时释放相应占位。绘制范围按系统工作区加回 Cove 自己的预留条带计算，保留其他工具栏和原生任务栏的空间。
 
 独立模式使用 PerMonitorV2，每个目标屏幕有自己的 `WS_EX_LAYERED` 窗口、布局和材质缓存。窗口跟随屏幕工作区。关闭「在所有显示器上显示」后只保留主屏。[DesktopVisibility](../src/Platform/DesktopVisibility.cs) 优先读取前台窗口的 DWM 边框范围，失败时用窗口矩形。程序坞与顶栏分别判断相交。仅当外框和客户区都覆盖整屏（容许边缘 2 像素误差）时抑制边缘唤出。带标题栏或可缩放边框的最大化窗口仍可唤出。客户区无法读取时按边框样式回退，完全模拟无框游戏的自定义窗口仍可能误判。
 
-[DesktopWindow](../src/Host/DesktopWindow.cs) 每屏定时检查前台窗口，常态间隔 550 ms，开启避让且有遮挡时为 90 ms，全屏时为 900 ms。指针在工作区顶边或程序坞下方底边停留至少 100 ms 后触发唤出，实际延迟受检查间隔影响。离开后留出约 390 ms。操作面板、预览卡片或拖动时暂缓避让。全屏优先，立即隐藏两栏并收起面板。
+[DesktopWindow](../src/Host/DesktopWindow.cs) 每屏定时检查前台窗口，常态间隔 550 ms，全屏时为 900 ms。开启自动隐藏后每 65 ms 检查指针，前台几何单独限频。指针在工作区下沿停留至少 90 ms 后唤出 Dock，离开后留出 390 ms。操作面板、预览卡片或拖动时保持展开。顶栏在前台窗口侵入时收起，指针进入顶栏时检查其下方是否有后台应用窗口。没有覆盖浏览器标签的顶边唤出条。全屏优先，立即隐藏两栏并收起面板。
 
 [DesktopSurface](../src/Platform/DesktopSurface.cs) 让 GDI+ 和内存设备上下文共用一张自顶向下的预乘 Alpha 位图。首次提交整面，后续将重绘区域裁到画布内，先清为透明，再绘制相交图层，最后通过 `UpdateLayeredWindowIndirect` 提交脏矩形。全透明像素允许点击穿透。每屏仍需常驻完整画布，关闭时释放位图、绘图对象与原生句柄。分层窗口提交遇到 Win32 错误时尝试切回窗口预览。
 
@@ -61,7 +65,7 @@ Windows Forms 提供窗口和消息泵，WPF 的图像接口负责调用 WIC，�
 
 | 文件 | 内容 |
 | --- | --- |
-| [desktop.json](../src/Core/DesktopOptions.cs) | 桌面模式、避让、多屏、外观、壁纸文件路径等。登录启动由用户手动开启，实际状态以当前用户注册表 Run 项为准 |
+| [desktop.json](../src/Core/DesktopOptions.cs) | 桌面模式、Dock 自动隐藏、多屏、外观、壁纸文件路径等。旧版 SmartHide 不映射到 DockAutoHide，升级默认常显。登录启动由用户手动开启，实际状态以当前用户注册表 Run 项为准 |
 | [dock.json](../src/Core/DockArrangement.cs) | 自定义顺序与应用组。只保存稳定标识的 SHA-256 摘要，不保存临时窗口句柄。启动目标仍由当前可用应用提供 |
 | [quick.json](../src/Platform/QuickSettings.cs) | 四个不重复的快捷入口标识及顺序 |
 
@@ -118,9 +122,11 @@ Windows Forms 提供窗口和消息泵，WPF 的图像接口负责调用 WIC，�
 
 ## 玻璃渲染路径
 
-[Glass.Bake](../src/Rendering/Glass.cs) 将目标矩形向外扩约 26 DIP，裁到当前壁纸范围内。折射只采样壁纸。独立桌面模式的 `DrawMaterial` 在合成液态底板与面板材质时将 Alpha 乘以 0.89，让下层窗口略微透出。玻璃不读取下层窗口像素。磨砂与纯色共用两级缩放模糊路径，纯色在合成时采用固定底色。临时采样缓冲在生成材质后释放。
+独立桌面的液态和磨砂材质使用 [DesktopBackdrop](../src/Platform/DesktopBackdrop.cs) 与 `Glass.Coating`。同一 STA 共享 Compositor。每屏一个不激活、鼠标穿透的背景窗口，位于前景分层窗口紧下方。两个圆角视觉对象使用 `CreateHostBackdropBrush`，同步程序坞与面板的显示位置与透明度。DWM 处理下层画面，Cove 不读取或留存这些像素。前景只缓存预乘 Alpha 色调、阴影与边缘高光。高对比度、远程会话、合成不可用或关闭系统透明效果时，回退到更浓的半透明底，系统透明效果切换后重新判断。
 
-「液态」对应 `Finish.Clear`。[LiquidGlass](../src/Rendering/LiquidGlass.cs) 将原图与一张柔化后的局部图混合。直边用实际距离，圆角由归一化坐标上的曲线 F(u) + F(v) = 1 描述，其中 F(t) = t⁴(2 − t)²。梯度给出圆角法线和近似距离。边缘沿法线对原图做双线性采样，红蓝通道轻微错位，再叠加定向明暗和高光。面板内部根据局部亮度调整浅色覆盖。
+窗口预览使用 [Glass.Bake](../src/Rendering/Glass.cs)，将目标矩形向外扩约 26 DIP，裁到当前壁纸范围内。磨砂与纯色共用两级缩放模糊路径，纯色在合成时采用固定底色。临时采样缓冲在生成材质后释放。
+
+「液态」对应 `Finish.Clear`。[LiquidGlass](../src/Rendering/LiquidGlass.cs) 在预览中将原图与一张柔化后的局部图混合。直边用实际距离，圆角由归一化坐标上的曲线 F(u) + F(v) = 1 描述，其中 F(t) = t⁴(2 − t)²。梯度给出圆角法线和近似距离。边缘沿法线对原图做双线性采样，红蓝通道轻微错位，再叠加定向明暗和高光。面板内部根据局部亮度调整浅色覆盖。
 
 [指针反射](../src/Rendering/Reflections.cs)由鼠标移动和离开事件驱动。启用液态材质与过渡动画时，`MoveLight` 将指针前后位置各向四周扩约 110 DIP，分别与 Dock 和完全展开的面板相交，返回覆盖这些区域的外接矩形。位置不变时不请求额外重绘。高光单独绘制，不重算折射，也不新增轮询。
 
