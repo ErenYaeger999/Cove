@@ -55,9 +55,10 @@ internal static class PreviewChecks
                 scene.Act(scene.Hit(Pixel(x + 101, y + 80)));
                 Expect(s.Panel == Pane.Appearance && !s.Moving, "Appearance tab re-opened panel.");
                 using (scene.Snapshot()) { }
-                for (int i = 0; i < 3; i++) scene.FocusNext(1);
+                for (int i = 0; i < 4; i++) scene.FocusNext(1);
                 Expect(scene.Focused == Command.Clear, "Missing material choices.");
                 scene.FocusNext(-1);
+                Expect(scene.Hit(Pixel(x + 181, y + 80)) == Command.Desktop, "Desktop tab missing.");
                 Expect(scene.Focused == Command.Wallpaper && scene.Hit(Pixel(x + 260, y + 80)) == Command.Wallpaper, "Wallpaper tab.");
                 scene.Act(scene.Focused);
                 Expect(scene.Focused == Command.Wallpaper && anchor == scene.PanelDirty && !s.Moving, "Tab focus or anchor shifted.");
@@ -120,13 +121,7 @@ internal static class PreviewChecks
             using (scene.Snapshot()) { }
             if (command == Command.Clock) continue;
             int left = 808 - 362 - 14;
-            Expect(scene.Hit(new(left + 100, 48 + 90)) == Command.SystemNetwork, "Network link missing.");
-            Expect(scene.Hit(new(left + 100, 48 + 152)) == Command.SystemPower, "Power link missing.");
-            Expect(scene.Hit(new(left + 100, 48 + 214)) == Command.SystemInput, "Input link missing.");
-            Expect(scene.Hit(new(left + 100, 48 + 276)) == Command.SystemVolume, "Volume link missing.");
-            Expect(scene.Hit(new(left + 60, 48 + 334)) == Command.Mute, "Mute button missing.");
-            Expect(scene.Hit(new(left + 322, 48 + 334)) == Command.Louder, "Volume increase missing.");
-            Expect(scene.VolumeAt(new(left + 226, 48 + 334)) == 50 && scene.VolumeAt(new(left + 500, 0), true) == 100, "Volume drag mapping.");
+            QuickChecks.HitTargets(scene, left);
         }
         scene.Act(Command.Close); Finish(s);
         scene.Act(Command.Volume); Finish(s);
@@ -178,6 +173,8 @@ internal static class PreviewChecks
         Save("appearance");
         scene.Act(Command.Wallpaper);
         Save("wallpaper");
+        scene.Act(Command.Desktop);
+        Save("desktop-settings");
         scene.Act(Command.Network);
         Save("controls");
         scene.Act(Command.Clock);

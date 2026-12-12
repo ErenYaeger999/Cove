@@ -7,6 +7,7 @@ namespace Cove;
 internal sealed class WallpaperSession(Func<string?> systemPath)
 {
     private string? selected;
+    internal string? Selected => selected;
     internal bool FollowsSystem => selected == null;
     internal bool Fallback { get; private set; }
 

@@ -7,7 +7,9 @@ internal sealed partial class Scene
     private Bitmap? controlsGlass;
     private Command selectedStatus;
     internal Command Highlight { get; set; }
-    internal StatusSnapshot Status { get; private set; } = new("中", 70, false, 46, false, true, true);
+    internal StatusSnapshot Status { get; private set; } = new("–", null, false, null, false, false, false);
+    internal QuickStatus Details { get; private set; } = new();
+    internal QuickTile[] Tiles { get; private set; } = Quick.Defaults;
     internal Rectangle HeaderDirty => new(0, 0, Wall.Width, (int)Math.Ceiling(36 * Scale));
     private bool FromTop => builtPane == Pane.Controls || (builtPane == Pane.Calendar && builtIndex < 0);
     private float SlideDistance => FromTop ? -13 : Lift;
@@ -15,6 +17,25 @@ internal sealed partial class Scene
     {
         if (Status == value) return false;
         Status = value;
+        RefreshControls();
+        return true;
+    }
+
+    internal bool SetQuick(QuickStatus value, QuickTile[]? layout = null)
+    {
+        if (value == Details && (layout == null || layout.SequenceEqual(Tiles))) return false;
+        Details = value;
+        if (layout != null) Tiles = layout;
+        RefreshControls();
+        return true;
+    }
+
+    // The closing animation already has its bitmap. Do not retain device names
+    // or track metadata in the scene after dismissing the panel.
+    internal void ForgetQuickDetails() => Details = new();
+
+    private void RefreshControls()
+    {
         if (builtPane == Pane.Controls)
         {
             var focus = Focused;
@@ -25,7 +46,6 @@ internal sealed partial class Scene
                 keyboard = buttons.FindIndex(b => b.action == focus);
             }
         }
-        return true;
     }
 
     private RectangleF Hotspot(Command action)
@@ -36,12 +56,25 @@ internal sealed partial class Scene
 
     internal static bool IsStatus(Command command) => command is >= Command.Input and <= Command.Network;
 
-    internal int? VolumeAt(Point pixel, bool dragging = false)
+    internal Point QuickAnchor(Command cmd)
     {
-        if (State.Panel != Pane.Controls || State.Reveal.Value != 1 || Status.VolumePercent == null) return null;
+        var rect = buttons.Find(b => b.action == cmd).rect;
+        return new(panelArea.X + (int)(rect.Left * Scale), panelArea.Y + PanelOffset + (int)(rect.Bottom * Scale));
+    }
+
+    internal int? VolumeAt(Point pixel, bool dragging = false) =>
+        Status.VolumePercent == null ? null : SliderAt(pixel, VolumeY, dragging);
+
+    internal int? BrightnessAt(Point pixel, bool dragging = false) =>
+        Details.Brightness == null ? null : SliderAt(pixel, LightY, dragging);
+
+    private const float VolumeY = 246, LightY = 308, TrackStart = 94, TrackEnd = 250;
+    private int? SliderAt(Point pixel, float center, bool dragging)
+    {
+        if (State.Panel != Pane.Controls || State.Reveal.Value != 1 || State.Reveal.Target == 0) return null;
         float x = (pixel.X - panelArea.X) / Scale, y = (pixel.Y - panelArea.Y) / Scale;
-        if (!dragging && (x < 155 || x > 297 || y < 316 || y > 352)) return null;
-        return Math.Clamp((int)Math.Round((x - 160) / 1.32f), 0, 100);
+        if (!dragging && (x < TrackStart - 8 || x > TrackEnd + 8 || Math.Abs(y - center) > 17)) return null;
+        return Math.Clamp((int)Math.Round((x - TrackStart) * 100 / (TrackEnd - TrackStart)), 0, 100);
     }
 
     private void DrawStatus(Graphics g, Color ink)
@@ -131,46 +164,156 @@ internal sealed partial class Scene
         _ => ""
     };
 
-    private static RectangleF RowBounds(int i) => new(20, 63 + 62 * i, 322, 54);
     private const float RowRadius = 18;
+    private static RectangleF Slot(int i) => new(20 + 165 * (i % 2), 62 + 63 * (i / 2), 157, 55);
+    private static readonly RectangleF SoundCard = new(20, 188, 322, 84),
+        LightCard = new(20, 280, 322, 57), MediaCard = new(20, 345, 322, 81);
+
+    // Inset refraction, moving reflections and input all use this fixed geometry.
+    private static IEnumerable<RectangleF> ControlRows()
+    {
+        for (int i = 0; i < 4; i++) yield return Slot(i);
+        yield return SoundCard;
+        yield return LightCard;
+        yield return MediaCard;
+    }
+
+    private static void Glyph(Graphics g, string glyph, float x, float y, float size, Color color)
+    {
+        using var font = new Font("Segoe Fluent Icons", size, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        using var brush = new SolidBrush(color);
+        g.DrawString(glyph, font, brush, new PointF(x, y), format);
+    }
+
+    private static void Caption(Graphics g, string label, float x, float y, float width, float size, Color color, bool bold = false)
+    {
+        using var font = new Font("Microsoft YaHei UI", size, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
+        using var brush = new SolidBrush(color);
+        using var format = new StringFormat
+        {
+            LineAlignment = StringAlignment.Center,
+            Trimming = StringTrimming.EllipsisCharacter,
+            FormatFlags = StringFormatFlags.NoWrap
+        };
+        g.DrawString(label, font, brush, new RectangleF(x, y - 12, width, 24), format);
+    }
 
     private void DrawControls(Graphics g)
     {
-        void Row(int index, Command cmd, string label, string detail)
+        void Card(RectangleF area, bool active = false)
         {
-            var area = RowBounds(index);
-            float y = area.Y;
-            bool active = selectedStatus == cmd;
             if (State.Material == Finish.Clear) Glass.Lens(g, area, RowRadius, active ? 98 : 57, true);
             else Glass.Fill(g, area, RowRadius, Color.FromArgb(active ? 186 : 105, 255, 255, 255));
-            Glass.Fill(g, new(31, y + 10, 34, 34), 17, active ? Blue : Color.FromArgb(194, 219, 232, 255));
-            DrawStatusIcon(g, cmd, 48, y + 27, active ? Color.White : Blue);
-            Text(g, label, 78, y + 26, 14.5f, Ink, true);
-            Text(g, detail, 301, y + 26, 13.5f, Muted, false, StringAlignment.Far);
-            using var chevron = new Pen(Muted, 1.5f) { LineJoin = LineJoin.Round };
-            g.DrawLines(chevron, [new PointF(315, y + 22), new(320, y + 27), new(315, y + 32)]);
-            buttons.Add((area, Command.SystemInput + (cmd - Command.Input)));
         }
-        Row(0, Command.Network, "网络", Status.Connected ? (Status.Wireless ? "Wi-Fi 已连接" : "有线连接") : "未连接");
-        Row(1, Command.Power, "电源", Status.BatteryPercent is int n ? (Status.Charging ? "充电中  " : "剩余  ") + n + "%" : "电源与睡眠");
-        Row(2, Command.Input, "输入语言", Status.Input);
-        Row(3, Command.Volume, "声音", Status.VolumePercent is int v ? (Status.Muted ? "已静音  " : "") + v + "%" : "打开设置");
-        if (Status.VolumePercent is not int level) return;
-        void Control(float x, float w, string label, Command action)
+
+        void Pill(float x, float y, string label, Command action)
         {
-            var area = new RectangleF(x, 314, w, 40);
-            Glass.Lens(g, area, 16, 136, true);
-            Text(g, label, x + w / 2, 333, w > 45 ? 13 : 20, Blue, true, StringAlignment.Center);
+            var area = new RectangleF(x, y - 14, 60, 28);
+            Glass.Lens(g, area, 14, 132, true);
+            Text(g, label, x + 30, y - .5f, 13, Blue, true, StringAlignment.Center);
             buttons.Add((area, action));
         }
-        Control(20, 80, Status.Muted ? "取消静音" : "静音", Command.Mute);
-        Control(110, 40, "−", Command.Quiet);
-        Glass.Fill(g, new(160, 331, 132, 6), 3, Color.FromArgb(38, Muted));
-        if (level > 0) Glass.Fill(g, new(160, 331, 1.32f * level, 6), 3, Status.Muted ? Muted : Blue);
-        float knob = 160 + 1.32f * level;
-        using var outline = new SolidBrush(Color.FromArgb(50, Muted));
-        g.FillEllipse(outline, knob - 8, 327, 16, 16);
-        g.FillEllipse(Brushes.White, knob - 7, 327, 14, 14);
-        Control(302, 40, "+", Command.Louder);
+
+        void Slider(float y, int value, bool muted, Command minus, Command plus)
+        {
+            void Step(float x, string glyph, Command cmd)
+            {
+                Glyph(g, glyph, x, y, 14, Blue);
+                buttons.Add((new RectangleF(x - 14, y - 17, 28, 34), cmd));
+            }
+            Step(70, "\uE738", minus);
+            float width = (TrackEnd - TrackStart) * value / 100;
+            Glass.Fill(g, new(TrackStart, y - 3, TrackEnd - TrackStart, 6), 3, Color.FromArgb(42, Muted));
+            if (value > 0) Glass.Fill(g, new(TrackStart, y - 3, width, 6), 3, muted ? Muted : Blue);
+            float knob = TrackStart + width;
+            using var outline = new SolidBrush(Color.FromArgb(50, Muted));
+            g.FillEllipse(outline, knob - 8, y - 7, 16, 16);
+            g.FillEllipse(Brushes.White, knob - 7, y - 7, 14, 14);
+            Step(274, "\uE710", plus);
+            Text(g, $"{value}%", 330, y - .5f, 12.5f, muted ? Muted : Ink, false, StringAlignment.Far);
+        }
+
+        Pill(241, 34, "编辑", Quick.Edit);
+        for (int i = 0; i < Tiles.Length; i++)
+        {
+            var tile = Tiles[i];
+            var (label, action, glyph) = Quick.Item(tile);
+            var area = Slot(i);
+            float x = area.X, y = area.Y + 27.5f;
+            bool selected = action == Command.SystemInput + (selectedStatus - Command.Input);
+            var detail = tile switch
+            {
+                QuickTile.Network => Status.Connected ? (Status.Wireless ? "Wi-Fi 已连接" : "有线连接") : "未连接",
+                QuickTile.Bluetooth => Details.BluetoothDevice ??
+                    Details.Bluetooth switch { true => "已开启", false => "已关闭", _ => "设备设置" },
+                QuickTile.Power => Status.BatteryPercent is int n ? (Status.Charging ? "充电中 " : "剩余 ") + n + "%" : "电源与睡眠",
+                QuickTile.Input => Status.Input,
+                QuickTile.Sound => Status.VolumePercent is int v ? (Status.Muted ? "已静音" : v + "%") : "设备设置",
+                _ => "打开设置"
+            };
+            Card(area, selected);
+            bool on = selected || tile == QuickTile.Network && Status.Connected || tile == QuickTile.Bluetooth && Details.Bluetooth == true;
+            Glass.Fill(g, new(x + 11, y - 17, 34, 34), 17, on ? Blue : Color.FromArgb(194, 219, 232, 255));
+            var ink = on ? Color.White : Blue;
+            if (tile is QuickTile.Power or QuickTile.Network)
+                DrawStatusIcon(g, tile == QuickTile.Power ? Command.Power : Command.Network, x + 28, y, ink);
+            else Glyph(g, glyph, x + 28, y, 17, ink);
+            Text(g, label, x + 53, y - 9, 13.5f, Ink, true);
+            Caption(g, detail, x + 53, y + 10, 83, 12, Muted);
+            Glyph(g, "\uE76C", x + 143, y, 10, Muted);
+            buttons.Add((area, action));
+        }
+
+        Card(SoundCard, selectedStatus == Command.Volume);
+        Caption(g, Details.Output ?? (Status.VolumePercent == null ? "无音频输出" : "默认音频输出"), 34, 210, 208, 14, Ink, true);
+        Glyph(g, "\uE70D", 248, 211, 12, Muted);
+        buttons.Add((new(27, 193, 231, 34), Quick.Devices));
+        Pill(270, 210, "混音", Quick.Mixer);
+        DrawStatusIcon(g, Command.Volume, 42, VolumeY, Status.Muted ? Muted : Blue);
+        if (Status.VolumePercent is int volume)
+        {
+            buttons.Add((new(26, VolumeY - 17, 30, 34), Command.Mute));
+            Slider(VolumeY, volume, Status.Muted, Command.Quiet, Command.Louder);
+        }
+        else
+        {
+            Text(g, "检查输出设备和声音设置", 62, VolumeY, 13, Blue);
+            buttons.Add((new(26, VolumeY - 17, 310, 34), Command.SystemVolume));
+        }
+
+        Card(LightCard);
+        Glyph(g, "\uE706", 42, LightY, 20, Blue);
+        if (Details.Brightness is int brightness) Slider(LightY, brightness, false, Quick.Dim, Quick.Brighten);
+        else
+        {
+            Text(g, "显示亮度", 65, LightY, 14, Ink, true);
+            Text(g, "显示设置", 300, LightY, 13, Blue, false, StringAlignment.Far);
+            Glyph(g, "\uE76C", 317, LightY, 11, Blue);
+            buttons.Add((LightCard, Quick.Display));
+        }
+
+        Card(MediaCard);
+        var track = Details.Track;
+        Glass.Fill(g, new(33, 364, 43, 43), 14, Color.FromArgb(195, 220, 229, 255));
+        Glyph(g, "\uE8D6", 54.5f, 385, 22, Blue);
+        if (track == null)
+        {
+            Text(g, "暂无播放内容", 87, 375, 14, Ink, true);
+            Text(g, "播放媒体后可在此控制", 87, 396, 12.5f, Muted);
+            return;
+        }
+        Caption(g, track.Title, 84, 375, 132, 13.5f, Ink, true);
+        Caption(g, track.Artist.Length > 0 ? track.Artist : track.Playing ? "正在播放" : "已暂停",
+            84, 395, 132, 12, Muted);
+        void MediaKey(float x, string glyph, bool enabled, Command cmd)
+        {
+            if (cmd == Quick.Play) Glass.Fill(g, new(x - 18, 367, 36, 36), 18, enabled ? Blue : Color.FromArgb(35, Ink));
+            Glyph(g, glyph, x, 385, 16, !enabled ? Color.FromArgb(92, Ink) : cmd == Quick.Play ? Color.White : Ink);
+            if (enabled) buttons.Add((new(x - 18, 365, 36, 40), cmd));
+        }
+        MediaKey(236, "\uE892", track.Previous, Quick.Previous);
+        MediaKey(275, track.Playing ? "\uE769" : "\uE768", track.Play, Quick.Play);
+        MediaKey(314, "\uE893", track.Next, Quick.Next);
     }
 }

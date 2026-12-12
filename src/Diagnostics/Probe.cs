@@ -26,7 +26,7 @@ internal sealed partial class PreviewWindow
         return sorted[(int)Math.Ceiling(.95 * sorted.Length) - 1];
     }
     private long previousTick;
-    protected override bool ShowWithoutActivation => probe != null;
+    protected override bool ShowWithoutActivation => probe != null || IsDesktop;
 
     internal PreviewWindow(string mode, int seconds, string report) : this()
     {

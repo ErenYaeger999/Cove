@@ -12,15 +12,17 @@ internal static class Program
         {
             switch (args)
             {
-                case []:
-                    Application.Run(new PreviewWindow());
+                case [] or ["--desktop"] or ["--preview"] or ["--controls"] or ["--startup"]:
+                    DesktopSession.Run(args.FirstOrDefault());
                     break;
-                case ["--controls"]:
-                    Application.Run(new PreviewWindow(showControlsOnStart: true));
-                    break;
+                case ["--taskbar-guard", var pid, var token] when int.TryParse(pid, out var parent):
+                    return TaskbarLease.Watch(parent, token);
                 case ["--test"]:
                     WallpaperChecks.Run();
                     GlassChecks.Run();
+                    DesktopChecks.Run();
+                    DockChecks.Run();
+                    QuickChecks.Run();
                     PreviewChecks.Run();
                     Console.WriteLine("Cove checks passed.");
                     break;

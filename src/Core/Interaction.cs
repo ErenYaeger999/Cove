@@ -58,13 +58,14 @@ internal sealed class PanelMotion
 }
 
 internal enum Finish { Clear, Frost, Solid }
-internal enum Pane { None, About, Appearance, Wallpaper, Apps, Calendar, Info, Controls }
+internal enum Pane { None, About, Appearance, Wallpaper, Apps, Calendar, Info, Controls, Desktop }
 internal enum Command
 {
     None, Close, About, Settings, Appearance, Wallpaper, Open, Follow, Personalize,
     Clear, Frost, Solid, Small, Medium, Large, Zoom, Animate, MenuBar,
     Input, Power, Volume, Network, Clock, SystemInput, SystemPower, SystemVolume, SystemNetwork,
-    Quiet, Louder, Mute, Previous, Next, More, Bin, Icons = 100, App = 1000
+    Quiet, Louder, Mute, Previous, Next, More, Bin, Desktop, DesktopMode, SmartHide, AllScreens,
+    StartOnLogin, TaskbarHide, Exit, Icons = 100, App = 1000
 }
 
 internal sealed class Interaction
@@ -78,7 +79,7 @@ internal sealed class Interaction
     {
         if (Count == count) return;
         Count = count;
-        if (Panel is Pane.Appearance or Pane.Wallpaper) Selected = SettingsIndex;
+        if (Panel is Pane.Appearance or Pane.Wallpaper or Pane.Desktop) Selected = SettingsIndex;
         Leave();
         Strength.Snap();
     }

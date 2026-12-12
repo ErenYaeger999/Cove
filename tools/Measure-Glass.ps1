@@ -30,6 +30,7 @@ $flags = [Reflection.BindingFlags]'Static,NonPublic'
 $wallpaper = $assembly.GetType('Cove.Wallpaper', $true)
 $load = $wallpaper.GetMethod('Load', $flags)
 $bake = $assembly.GetType('Cove.Glass', $true).GetMethod('Bake', $flags)
+$panelHeight = if ($assembly.GetType('Cove.Quick')) { 444 } else { 374 }
 $clear = [Enum]::ToObject($assembly.GetType('Cove.Finish', $true), 0)
 $source = $wallpaper.GetMethod('SystemPath', $flags).Invoke($null, $null)
 if (!$source) { throw 'No readable Windows wallpaper was found.' }
@@ -88,7 +89,7 @@ function Measure-GlassProfile([int] $Width, [int] $Height, [single] $Scale) {
     try {
         # Match Scene.Physical and the quick-settings / Dock offsets in logical pixels.
         $panel = [Drawing.Rectangle]::Round([Drawing.RectangleF]::new(
-            $Width - (362 + 14) * $Scale, 48 * $Scale, 362 * $Scale, 374 * $Scale))
+            $Width - (362 + 14) * $Scale, 48 * $Scale, 362 * $Scale, $panelHeight * $Scale))
         $dock = [Drawing.Rectangle]::Round([Drawing.RectangleF]::new(
             ($Width - 888 * $Scale) / 2, $Height - (76 + 19) * $Scale, 888 * $Scale, 76 * $Scale))
         $panelArgs = @($wall, $panel, [single](30 * $Scale), $Scale, $clear, $true)
@@ -143,7 +144,7 @@ function Measure-GlassProfile([int] $Width, [int] $Height, [single] $Scale) {
     WarmupRounds = $warmup
     Rounds = $rounds
     Finish = 0
-    PanelDip = @(362, 374)
+    PanelDip = @(362, $panelHeight)
     DockDip = @(888, 76)
     Profiles = @(
         Measure-GlassProfile 1440 810 1.25

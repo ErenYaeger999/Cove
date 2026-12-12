@@ -12,13 +12,11 @@ internal sealed partial class PreviewWindow : Form
     private int nav = -1;
     private string? pressedApp;
     private readonly FrameDriver driver;
-    private readonly bool showControlsOnStart;
     private bool Ready => scene.Wall != null;
     private bool Suspended => !Visible || WindowState == FormWindowState.Minimized || resize.Enabled;
 
-    public PreviewWindow(bool showControlsOnStart = false)
+    public PreviewWindow()
     {
-        this.showControlsOnStart = showControlsOnStart;
         Text = "Cove   ·   桌面预览";
         StartPosition = FormStartPosition.CenterScreen;
         var work = Screen.PrimaryScreen!.WorkingArea;
@@ -26,7 +24,7 @@ internal sealed partial class PreviewWindow : Form
         ClientSize = new Size((int)(work.Width * .85), (int)(work.Height * .82));
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
                  ControlStyles.OptimizedDoubleBuffer | ControlStyles.Opaque, true);
-        driver = new FrameDriver(() => Ready && !Suspended && (scene.State.Moving || sweep), Frame);
+        driver = new FrameDriver(() => Ready && !Suspended && (scene.State.Moving || scene.Sliding || sweep), Frame);
         minute.Tick += (_, _) =>
         {
             minute.Stop();
@@ -53,21 +51,47 @@ internal sealed partial class PreviewWindow : Form
         base.OnShown(e);
         if (probe != null) ClientSize = new Size(1440, 810);
         if (probe is null or "live") scene.SetApps([], new());
-        Reload();
+        if (scene.Options.WallpaperPath is string path && wallpaper.Select(path, IsDesktop ? display.Size : ClientSize) is { } selected)
+            SetWallpaper(selected);
+        else Reload();
         if (probe is null or "live") { ConnectShell(); ArmMinute(); }
         driver.Start();
+        StartDesktop();
         BeginProbe();
-        if (Ready && showControlsOnStart) Run(Command.Network);
     }
 
     private void Reload(bool manual = false, string? selection = null)
     {
         if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
-        var bmp = manual ? wallpaper.Select(selection, ClientSize) : wallpaper.Reload(ClientSize);
+        var viewport = IsDesktop ? display.Size : ClientSize;
+        var bmp = manual ? wallpaper.Select(selection, viewport) : wallpaper.Reload(viewport);
         if (bmp == null)
         {
             MessageBox.Show(this, "无法读取图片。请选择可用的 JPG、PNG 或 BMP 文件。", "Cove", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
+        }
+        SetWallpaper(bmp);
+        if (manual) session?.Change(Command.Open, this);
+    }
+
+    private void SetWallpaper(Bitmap bmp)
+    {
+        if (IsDesktop && bmp.Size != ClientSize)
+        {
+            var bounds = new Rectangle(Left - display.Left, Top - display.Top, ClientSize.Width, ClientSize.Height);
+            if (bmp.Width >= bounds.Width && bmp.Height >= bounds.Height)
+            {
+                bounds.X = Math.Clamp(bounds.X, 0, bmp.Width - bounds.Width);
+                bounds.Y = Math.Clamp(bounds.Y, 0, bmp.Height - bounds.Height);
+                var cropped = bmp.Clone(bounds, Glass.Argb);
+                bmp.Dispose();
+                bmp = cropped;
+            }
+            else
+            {
+                bmp.Dispose();
+                bmp = wallpaper.Reload(ClientSize);
+            }
         }
         scene.RefreshDate();
         scene.SetBackground(bmp, probe == null ? DeviceDpi / 96f : 1.25f, wallpaper.FollowsSystem, wallpaper.Fallback);
@@ -87,6 +111,8 @@ internal sealed partial class PreviewWindow : Form
 
     protected override void WndProc(ref Message m)
     {
+        DockMessage(ref m);
+        if (DesktopMessage(ref m)) return;
         base.WndProc(ref m);
         // SPI_SETDESKWALLPAPER. Coalesce notifications, no directory watcher.
         if (m.Msg == 0x001A && m.WParam == 0x0014 && wallpaper.FollowsSystem && Ready && !IsDisposed && !Suspended)
@@ -99,6 +125,7 @@ internal sealed partial class PreviewWindow : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         if (probe != null) return;
+        if (IsDesktop) return;
         if (!Ready) { e.Graphics.Clear(Color.FromArgb(48, 69, 92)); return; }
         if (resize.Enabled)
         {
@@ -122,10 +149,18 @@ internal sealed partial class PreviewWindow : Form
         bool panel = s.Reveal.Moving;
         var region = panel ? scene.PanelDirty : scene.DockDirty;
         bool dockMoving = s.Strength.Moving || s.Focus.Moving;
+        if (scene.Sliding)
+        {
+            bool dock = scene.DockReveal.Moving, top = scene.HeaderReveal.Moving;
+            scene.RevealBars(scene.DockReveal.Target == 1, scene.HeaderReveal.Target == 1, dt);
+            if (top) Redraw(scene.HeaderDirty);
+            if (dock) dockMoving = true;
+            if (!panel && !dockMoving && !s.Moving) return;
+        }
         s.Advance(dt);
         if (panel && (dockMoving || !scene.HasPanel)) region = Rectangle.Union(region, scene.DockDirty);
         Redraw(region);
-        if (surface == null) Update();
+        if (surface == null && !IsDesktop) Update();
         if (start != 0) RecordPopupFrame(start);
     }
 
@@ -143,12 +178,13 @@ internal sealed partial class PreviewWindow : Form
         nav = -1;
         var state = scene.State;
         int before = state.Hover;
-        int index = state.IndexAt(e.X / scene.Scale, e.Y / scene.Scale);
+        int index = scene.DockReveal.Value == 1 ? state.IndexAt(e.X / scene.Scale, e.Y / scene.Scale) : -1;
         state.PointTo(index, e.X / scene.Scale);
         if (before != index) Invalidate(scene.DockDirty);
         var command = scene.Hit(e.Location);
         HighlightHeader(command);
-        Cursor = scene.VolumeAt(e.Location) != null || command is not (Command.None or Command.Close) ? Cursors.Hand : Cursors.Default;
+        Cursor = scene.VolumeAt(e.Location) != null || scene.BrightnessAt(e.Location) != null ||
+            command is not (Command.None or Command.Close) ? Cursors.Hand : Cursors.Default;
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -189,7 +225,8 @@ internal sealed partial class PreviewWindow : Form
     protected override void OnMouseClick(MouseEventArgs e)
     {
         base.OnMouseClick(e);
-        if (!Ready || Suspended || draggingVolume) return;
+        if (HandleDockClick(e)) return;
+        if (!Ready || Suspended || draggingVolume || draggingLight) return;
         // Avoid launching a different target if an application closes mid-click.
         var hit = scene.Hit(e.Location);
         if (pressedApp != scene.GetApp(hit)?.Key) return;
@@ -202,7 +239,7 @@ internal sealed partial class PreviewWindow : Form
             menu.Items.Add("更换壁纸…", null, (_, _) => Run(Command.Wallpaper));
             menu.Items.Add("刷新应用列表", null, (_, _) => feed?.Request(true));
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("退出预览", null, (_, _) => Close());
+            menu.Items.Add("退出 Cove", null, (_, _) => Run(Command.Exit));
             ShowMenu(menu, e.Location);
         }
         else if (e.Button == MouseButtons.Left)
@@ -215,6 +252,13 @@ internal sealed partial class PreviewWindow : Form
     private void Run(Command cmd)
     {
         if (cmd == Command.None) return;
+        if (cmd is >= Command.DesktopMode and <= Command.Exit)
+        {
+            if (session != null) session.Change(cmd, this);
+            else if (cmd == Command.Exit) Close();
+            return;
+        }
+        if (HandleQuickCommand(cmd)) return;
         if (HandleDesktopCommand(cmd)) return;
         if (Scene.IsStatus(cmd) && status != null) scene.SetStatus(status.Read());
         if (cmd is Command.Open or Command.Follow)
@@ -224,13 +268,15 @@ internal sealed partial class PreviewWindow : Form
             {
                 using var picker = new OpenFileDialog
                 {
-                    Title = "选择图片用于 Cove 预览",
+                    Title = "选择图片用于 Cove 外观",
                     Filter = "本地图片|*.jpg;*.jpeg;*.png;*.bmp",
                     CheckFileExists = true,
                     RestoreDirectory = true,
                     AddToRecent = false
                 };
-                if (picker.ShowDialog(this) != DialogResult.OK) return;
+                inDialog = true;
+                try { if (picker.ShowDialog(this) != DialogResult.OK) return; }
+                finally { inDialog = false; }
                 selection = picker.FileName;
             }
             Reload(true, selection);
@@ -247,6 +293,8 @@ internal sealed partial class PreviewWindow : Form
             var oldDock = scene.DockDirty;
             bool hadMenu = scene.State.MenuBar;
             scene.Act(cmd);
+            SyncQuickControls();
+            if (cmd is >= Command.Clear and <= Command.MenuBar) session?.Change(cmd, this);
             if (Scene.IsStatus(cmd) || cmd == Command.Clock || hadPanel) Invalidate(scene.HeaderDirty);
             ArmMinute();
             if (hadPanel) Invalidate(oldArea);
@@ -263,6 +311,7 @@ internal sealed partial class PreviewWindow : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys key)
     {
+        if (key == Keys.Escape && DismissDockInteraction()) return true;
         if (!Ready) return base.ProcessCmdKey(ref msg, key);
         switch (key)
         {
@@ -272,7 +321,7 @@ internal sealed partial class PreviewWindow : Form
             case Keys.F5: feed?.Request(true); break;
             case Keys.Control | Keys.O: Run(Command.Open); break;
             case Keys.Escape:
-                if (scene.HasPanel) Run(Command.Close); else Close();
+                if (scene.HasPanel) Run(Command.Close); else if (!IsDesktop) Close();
                 break;
             case Keys.Left:
             case Keys.Right:
@@ -299,8 +348,11 @@ internal sealed partial class PreviewWindow : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && !stopping)
         {
+            revealTimer.Dispose();
+            layer?.Dispose();
+            DisposeQuickControls();
             DisconnectShell();
             driver.Dispose();
             minute.Dispose();

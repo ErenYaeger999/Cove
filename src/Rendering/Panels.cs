@@ -9,7 +9,7 @@ internal sealed partial class Scene
     private int builtIndex = -1;
     private int Padding => (int)Math.Ceiling(20 * Scale);
     private const float Lift = 20;
-    private static bool IsSettings(Pane pane) => pane is Pane.Appearance or Pane.Wallpaper;
+    private static bool IsSettings(Pane pane) => pane is Pane.Appearance or Pane.Wallpaper or Pane.Desktop;
 
     internal void Act(Command command)
     {
@@ -48,8 +48,13 @@ internal sealed partial class Scene
                     refresh = true;
                     break;
                 case Command.Settings: State.Show(settingsPage, State.SettingsIndex); break;
-                case Command.Appearance or Command.Wallpaper:
-                    settingsPage = command == Command.Appearance ? Pane.Appearance : Pane.Wallpaper;
+                case Command.Appearance or Command.Wallpaper or Command.Desktop:
+                    settingsPage = command switch
+                    {
+                        Command.Appearance => Pane.Appearance,
+                        Command.Desktop => Pane.Desktop,
+                        _ => Pane.Wallpaper
+                    };
                     if (settingsPage != State.Panel || State.Reveal.Target == 0)
                         State.Show(settingsPage, State.SettingsIndex);
                     break;
@@ -81,17 +86,17 @@ internal sealed partial class Scene
     internal Command Hit(Point pixel)
     {
         float x = pixel.X / Scale, y = pixel.Y / Scale;
-        if (State.MenuBar && y < 35)
+        if (State.MenuBar && HeaderReveal.Value == 1 && y < 35)
         {
             if (x >= 12 && x < 104) return Command.About;
             for (Command cmd = Command.Input; cmd <= Command.Clock; cmd++) if (Hotspot(cmd).Contains(x, y)) return cmd;
         }
-        int icon = State.IndexAt(x, y);
+        int icon = DockReveal.Value == 1 ? State.IndexAt(x, y) : -1;
         if (icon >= 0) return IconCommand(icon);
         if (HasPanel && panel != null)
         {
             float localX = (pixel.X - panelArea.X) / Scale;
-            float localY = (pixel.Y - panelArea.Y) / Scale - SlideDistance * (1 - State.Reveal.Value);
+            float localY = (pixel.Y - panelArea.Y - PanelOffset) / Scale;
             if (localX >= 0 && localX < panelArea.Width / Scale && localY >= 0 && localY < panelArea.Height / Scale)
             {
                 if (State.Reveal.Target == 0 || State.Reveal.Value < .65f) return Command.None;
@@ -111,15 +116,20 @@ internal sealed partial class Scene
     }
     internal Command Focused => !HasPanel || keyboard < 0 || keyboard >= buttons.Count ? Command.None : buttons[keyboard].action;
 
-    // The union of all translated bounds includes the shadow and the closing
-    // frame. It is stable during motion, even if a frame is skipped.
+    // A liquid panel samples the wallpaper at its final screen position. Fade it
+    // in place so that even the refracted edges remain registered on reversal.
+    // Other materials retain their slide. Draw and hit test the same pixel offset.
+    private float PanelTravel => State.Material == Finish.Clear ? 0 : SlideDistance * Scale;
+    private int PanelOffset => (int)MathF.Round(PanelTravel * (1 - State.Reveal.Value));
+
+    // Include the shadow and the entire travel, including the closing frame.
     internal Rectangle PanelDirty
     {
         get
         {
             var bounds = Rectangle.Inflate(panelArea, Padding + 1, Padding + 1);
-            int travel = (int)Math.Ceiling(Math.Abs(SlideDistance) * Scale);
-            if (FromTop) bounds.Y -= travel;
+            int travel = (int)Math.Ceiling(Math.Abs(PanelTravel));
+            if (PanelTravel < 0) bounds.Y -= travel;
             bounds.Height += travel;
             return Rectangle.Intersect(bounds, new Rectangle(Point.Empty, Wall.Size));
         }
@@ -136,9 +146,10 @@ internal sealed partial class Scene
         if (builtPane == Pane.Controls && State.Material == Finish.Clear)
         {
             using var source = (Bitmap)material.Clone();
-            for (int i = 0; i < 4; i++) Glass.RefractInset(source, material, Physical(RowBounds(i)), RowRadius * Scale, Scale);
+            foreach (var row in ControlRows())
+                Glass.RefractInset(source, material, Physical(row), RowRadius * Scale, Scale);
         }
-        g.DrawImageUnscaled(material, pad, pad);
+        DrawMaterial(g, material, pad);
         return frame;
     }
 
@@ -151,8 +162,8 @@ internal sealed partial class Scene
         const float w = 362;
         float h = pane switch
         {
-            Pane.Wallpaper or Pane.Appearance => 402,
-            Pane.Controls => Status.VolumePercent == null ? 325 : 374,
+            Pane.Wallpaper or Pane.Appearance or Pane.Desktop => 402,
+            Pane.Controls => 444,
             Pane.Apps => 326,
             Pane.Calendar => 350,
             Pane.Info => 204,
@@ -220,10 +231,11 @@ internal sealed partial class Scene
                 bool active = page == pane;
                 Text(g, label, cx, 80, 15, active ? Blue : Muted, active, StringAlignment.Center);
                 if (active) Glass.Fill(g, new(cx - 22, 98, 44, 3), 1.5f, Blue);
-                buttons.Add((new RectangleF(cx - 79, 60, 158, 42), cmd));
+                buttons.Add((new RectangleF(cx - 53, 60, 106, 42), cmd));
             }
-            Tab(101.5f, "外观", Pane.Appearance, Command.Appearance);
-            Tab(260.5f, "壁纸", Pane.Wallpaper, Command.Wallpaper);
+            Tab(75, "外观", Pane.Appearance, Command.Appearance);
+            Tab(181, "桌面", Pane.Desktop, Command.Desktop);
+            Tab(287, "壁纸", Pane.Wallpaper, Command.Wallpaper);
         }
         else
         {
@@ -253,6 +265,15 @@ internal sealed partial class Scene
                 Toggle(323, "过渡动画", State.Animate, Command.Animate);
                 Toggle(365, "显示顶部状态栏", State.MenuBar, Command.MenuBar);
                 break;
+            case Pane.Desktop:
+                Toggle(131, "独立桌面模式", Options.Desktop, Command.DesktopMode);
+                Toggle(174, "窗口遮挡时自动避让", Options.SmartHide, Command.SmartHide);
+                Toggle(217, "在所有显示器上显示", Options.AllScreens, Command.AllScreens);
+                Toggle(260, "登录后启动 Cove", Options.StartOnLogin, Command.StartOnLogin);
+                Toggle(303, "临时自动隐藏系统任务栏", Options.HideTaskbar, Command.TaskbarHide);
+                Text(g, Options.Desktop ? "全屏时不唤出  ·  退出时恢复任务栏" : "避让和任务栏选项在桌面模式下生效", 24, 335, 12, Muted);
+                Button(new(22, 351, 318, 34), "退出 Cove", Command.Exit);
+                break;
             case Pane.Wallpaper:
                 var save = g.Save();
                 using (var cut = Glass.Round(new(22, 119, 318, 136), 16)) g.SetClip(cut);
@@ -260,7 +281,7 @@ internal sealed partial class Scene
                 float iw = Wall.Width * fill, ih = Wall.Height * fill;
                 g.DrawImage(Wall, new RectangleF(w / 2 - iw / 2, 187 - ih / 2, iw, ih));
                 g.Restore(save);
-                Text(g, Fallback ? "无法读取图片，暂用纯色" : FollowsSystem ? "跟随系统壁纸  ·  选图仅用于预览" : "本地图片  ·  仅用于本次预览", 24, 275, 13.5f, Muted);
+                Text(g, Fallback ? "图片不可用，暂用默认背景" : FollowsSystem ? "跟随系统壁纸" : "仅用于 Cove 外观，不更改系统壁纸", 24, 275, 13.5f, Muted);
                 Button(new(22, 294, 154, 40), "选择图片…", Command.Open, true);
                 Button(new(186, 294, 154, 40), "跟随系统壁纸", Command.Follow);
                 Button(new(22, 344, 318, 38), "Windows 背景设置   ↗", Command.Personalize);
@@ -297,11 +318,11 @@ internal sealed partial class Scene
                 Button(new(22, 145, 318, 38), "收起到程序坞", Command.Close);
                 break;
             case Pane.About:
-                Text(g, "Windows 11 桌面预览   /   " + Application.ProductVersion.Split('+')[0], 24, 78, 14, Muted);
-                Text(g, "壁纸仅供预览。应用和音量操作会实际生效。", 24, 111, 13.5f, Ink);
+                Text(g, "Windows 11 桌面   /   " + Application.ProductVersion.Split('+')[0], 24, 78, 14, Muted);
+                Text(g, "从托盘可打开设置、切换模式或退出。", 24, 111, 13.5f, Ink);
                 Text(g, "F2    桌面设置          F3    快捷设置", 24, 153, 14, Ink);
                 Text(g, "F5    刷新应用          Ctrl + O    选择壁纸", 24, 186, 14, Ink);
-                Text(g, "Esc   收起面板或退出", 24, 219, 14, Ink);
+                Text(g, "Esc   收起面板", 24, 219, 14, Ink);
                 Button(new(22, 251, 318, 38), "打开桌面设置", Command.Settings, true);
                 break;
         }
@@ -314,10 +335,10 @@ internal sealed partial class Scene
         var origin = new Point(panelArea.X - Padding, panelArea.Y - Padding);
         if (t < 1)
         {
-            // Keep the text and the cached shadow at native resolution throughout.
+            // Modulate cached alpha directly, preserving transparent corners and shadow.
             using var opacity = new ImageAttributes();
             opacity.SetColorMatrix(new ColorMatrix { Matrix33 = t });
-            origin.Y += (int)MathF.Round(SlideDistance * Scale * (1 - t));
+            origin.Y += PanelOffset;
             var bitmap = panel!;
             g.DrawImage(bitmap, new Rectangle(origin, bitmap.Size), 0, 0, bitmap.Width, bitmap.Height,
                 GraphicsUnit.Pixel, opacity);

@@ -1,0 +1,208 @@
+using Microsoft.Win32;
+using System.Runtime.InteropServices;
+using Timer = System.Windows.Forms.Timer;
+
+namespace Cove;
+
+// One message loop, one tray exit and one settings owner for all displays.
+internal sealed class DesktopSession : ApplicationContext
+{
+    private const string Instance = @"Local\Cove.Desktop.0";
+    private readonly EventWaitHandle activate = new(false, EventResetMode.AutoReset, Instance + ".Settings");
+    private readonly EventWaitHandle controls = new(false, EventResetMode.AutoReset, Instance + ".Controls");
+    private readonly RegisteredWaitHandle settingsWatch, controlsWatch;
+    private readonly List<PreviewWindow> windows = [];
+    private readonly TaskbarLease taskbar = new();
+    private readonly NotifyIcon tray = new();
+    private readonly ContextMenuStrip menu = new();
+    private readonly Timer displays = new() { Interval = 340 };
+    private readonly Control dispatcher = new();
+    private readonly Icon icon;
+    private DesktopOptions options;
+    private bool rebuilding, exiting;
+    [DllImport("user32.dll")] private static extern bool DestroyIcon(nint icon);
+
+    internal static void Run(string? mode)
+    {
+        using var mutex = new Mutex(true, Instance, out bool fresh);
+        if (!fresh)
+        {
+            if (mode != "--startup" && EventWaitHandle.TryOpenExisting(
+                Instance + (mode == "--controls" ? ".Controls" : ".Settings"), out var signal))
+            {
+                using (signal) signal.Set();
+            }
+            return;
+        }
+        try
+        {
+            using var app = new DesktopSession(mode);
+            Application.Run(app);
+        }
+        finally { mutex.ReleaseMutex(); }
+    }
+
+    private DesktopSession(string? mode)
+    {
+        var stored = DesktopOptions.Read(DesktopOptions.Location);
+        options = stored with
+        {
+            Desktop = mode switch { "--desktop" => true, "--preview" => false, _ => stored.Desktop },
+            StartOnLogin = DesktopOptions.StartupConfigured()
+        };
+        _ = dispatcher.Handle;
+        using var art = Artwork.Make(7, 32);
+        nint pointer = art.GetHicon();
+        try { icon = (Icon)Icon.FromHandle(pointer).Clone(); }
+        finally { DestroyIcon(pointer); }
+        tray.Icon = icon;
+        tray.Text = "Cove · 桌面设置";
+        tray.ContextMenuStrip = menu;
+        tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) Open(Command.Settings); };
+        menu.Items.Add("桌面设置", null, (_, _) => Open(Command.Settings));
+        menu.Items.Add("快捷设置", null, (_, _) => Open(Command.Volume));
+        menu.Items.Add("更换壁纸…", null, (_, _) => Open(Command.Open));
+        menu.Items.Add(new ToolStripSeparator());
+        var toggle = menu.Items.Add("", null, (_, _) => Change(Command.DesktopMode, null));
+        menu.Opening += (_, _) => toggle.Text = options.Desktop ? "切换到窗口预览" : "切换到独立桌面";
+        menu.Items.Add("退出 Cove", null, (_, _) => ExitThread());
+        tray.Visible = true;
+        displays.Tick += (_, _) => { displays.Stop(); if (options.Desktop) Rebuild(); };
+        SystemEvents.DisplaySettingsChanged += DisplayChanged;
+        SystemEvents.PowerModeChanged += PowerChanged;
+        settingsWatch = Watch(activate, Command.Settings);
+        controlsWatch = Watch(controls, Command.Network);
+        UpdateLease();
+        Rebuild();
+        if (mode == "--controls") Post(() => Open(Command.Network));
+    }
+
+    private void UpdateLease()
+    {
+        if (!options.Desktop || !options.HideTaskbar) taskbar.Dispose();
+        else if (!taskbar.Acquire())
+        {
+            options = options with { HideTaskbar = false };
+            Warning("未能确认恢复机制或自动隐藏状态，已保留系统任务栏。");
+        }
+    }
+
+    private void Warning(string message) => tray.ShowBalloonTip(3500, "Cove", message, ToolTipIcon.Info);
+
+    private RegisteredWaitHandle Watch(EventWaitHandle handle, Command command) =>
+        ThreadPool.RegisterWaitForSingleObject(handle, (_, _) => Post(() => Open(command)), null, -1, false);
+
+    private void Post(Action action)
+    {
+        if (exiting) return;
+        try { dispatcher.BeginInvoke(new Action(() => { if (!exiting) action(); })); }
+        catch (InvalidOperationException) { }
+    }
+
+    private void DisplayChanged(object? sender, EventArgs e) => Post(() => { displays.Stop(); displays.Start(); });
+    private void PowerChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Resume) DisplayChanged(sender, e);
+    }
+
+    internal void CheckDisplays()
+    {
+        if (!displays.Enabled) displays.Start();
+    }
+
+    private void Rebuild(bool reopen = false)
+    {
+        if (rebuilding || exiting) return;
+        rebuilding = true;
+        try
+        {
+            CloseWindows();
+            var monitors = options.Desktop && options.AllScreens ? Screen.AllScreens : [Screen.PrimaryScreen!];
+            foreach (var screen in monitors.OrderByDescending(s => s.Primary))
+            {
+                var window = new PreviewWindow(this, options, screen);
+                window.FormClosed += (_, _) => { if (!rebuilding && !exiting) Post(ExitThread); };
+                windows.Add(window);
+                window.Show();
+            }
+            if (reopen) Open(Command.Desktop);
+        }
+        finally { rebuilding = false; }
+    }
+
+    private void CloseWindows()
+    {
+        foreach (var window in windows)
+        {
+            if (!window.IsDisposed) window.Close();
+            if (!window.IsDisposed) window.Dispose();
+        }
+        windows.Clear();
+    }
+
+    private void Open(Command command)
+    {
+        var owner = windows.FirstOrDefault(w => w.Bounds.Contains(Cursor.Position)) ?? windows.FirstOrDefault();
+        owner?.OpenFromTray(command);
+    }
+
+    internal void Change(Command command, PreviewWindow? source)
+    {
+        if (command == Command.Exit) { Post(ExitThread); return; }
+        if (command == Command.StartOnLogin && !DesktopOptions.SetStartup(!options.StartOnLogin))
+        {
+            Warning("未能修改登录启动设置。");
+            return;
+        }
+        var next = command switch
+        {
+            Command.DesktopMode => options with { Desktop = !options.Desktop },
+            Command.SmartHide => options with { SmartHide = !options.SmartHide },
+            Command.AllScreens => options with { AllScreens = !options.AllScreens },
+            Command.TaskbarHide => options with { HideTaskbar = !options.HideTaskbar },
+            Command.StartOnLogin => options with { StartOnLogin = !options.StartOnLogin },
+            _ => source?.CaptureOptions(options) ?? options
+        };
+        if (next == options) return;
+        bool rebuild = next.Desktop != options.Desktop || (next.Desktop &&
+            (next.AllScreens != options.AllScreens || next.HideTaskbar != options.HideTaskbar));
+        bool reload = next.WallpaperPath != options.WallpaperPath;
+        options = next;
+        if (rebuild) UpdateLease();
+        if (!options.Write(DesktopOptions.Location)) Warning("无法保存设置，本次更改仅在本次运行生效。");
+        if (rebuild) Post(() => Rebuild(source != null));
+        else foreach (var window in windows) window.UpdateOptions(options, reload && window != source);
+    }
+
+    protected override void ExitThreadCore()
+    {
+        if (exiting) return;
+        exiting = true;
+        tray.Visible = false;
+        taskbar.Dispose();
+        CloseWindows();
+        base.ExitThreadCore();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            exiting = true;
+            SystemEvents.DisplaySettingsChanged -= DisplayChanged;
+            SystemEvents.PowerModeChanged -= PowerChanged;
+            settingsWatch.Unregister(null);
+            controlsWatch.Unregister(null);
+            activate.Dispose();
+            controls.Dispose();
+            displays.Dispose();
+            taskbar.Dispose();
+            CloseWindows();
+            tray.Dispose();
+            menu.Dispose();
+            icon.Dispose();
+            dispatcher.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}

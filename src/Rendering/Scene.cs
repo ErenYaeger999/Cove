@@ -129,7 +129,8 @@ internal sealed partial class Scene : IDisposable
     private void Header(Graphics g)
     {
         float w = State.Width;
-        static Color Scrim(bool dark) => dark ? Color.FromArgb(100, 251, 251, 255) : Color.FromArgb(99, 10, 17, 40);
+        Color Scrim(bool dark) => dark ? Color.FromArgb(Options.Desktop ? 188 : 100, 251, 251, 255)
+            : Color.FromArgb(Options.Desktop ? 175 : 99, 10, 17, 40);
         using var tint = new LinearGradientBrush(new RectangleF(-1, 0, w + 2, 36), Scrim(darkLeft), Scrim(darkRight), 0f);
         tint.Blend = new Blend { Positions = [0, .34f, .66f, 1], Factors = [0, 0, 1, 1] };
         g.FillRectangle(tint, 0, 0, w, 35);
@@ -149,7 +150,22 @@ internal sealed partial class Scene : IDisposable
         float r = d.Height * .46f;
         Glass.Shadow(g, new(pad, pad, d.Width, d.Height), r, Scale);
         using var slab = Glass.Bake(Wall, d, r, Scale, State.Material);
-        g.DrawImageUnscaled(slab, pad, pad);
+        DrawMaterial(g, slab, pad);
+    }
+
+    // Let a small amount of the live scene show through without reading other
+    // windows. Only the wallpaper contributes to the cached refraction.
+    private void DrawMaterial(Graphics g, Bitmap slab, int pad)
+    {
+        if (!Options.Desktop || State.Material != Finish.Clear)
+        {
+            g.DrawImageUnscaled(slab, pad, pad);
+            return;
+        }
+        using var opacity = new ImageAttributes();
+        opacity.SetColorMatrix(new ColorMatrix { Matrix33 = .89f });
+        g.DrawImage(slab, new Rectangle(pad, pad, slab.Width, slab.Height),
+            0, 0, slab.Width, slab.Height, GraphicsUnit.Pixel, opacity);
     }
 
     public void Paint(Graphics g, Rectangle dirty)
@@ -157,11 +173,19 @@ internal sealed partial class Scene : IDisposable
         Frames++;
         var original = g.Save();
         g.SetClip(dirty, CombineMode.Intersect);
-        g.DrawImageUnscaled(Wall, 0, 0);
+        if (Options.Desktop)
+        {
+            g.CompositingMode = CompositingMode.SourceCopy;
+            using var empty = new SolidBrush(Color.FromArgb(0, 0, 0, 0));
+            g.FillRectangle(empty, dirty);
+            g.CompositingMode = CompositingMode.SourceOver;
+        }
+        else g.DrawImageUnscaled(Wall, 0, 0);
         Setup(g);
-        if (State.MenuBar && dirty.Top < 36 * Scale)
+        if (State.MenuBar && HeaderReveal.Value > 0 && dirty.Top < 36 * Scale)
         {
             var header = g.Save();
+            g.TranslateTransform(0, -MathF.Round(36 * Scale * (1 - HeaderReveal.Value)));
             g.ScaleTransform(Scale, Scale);
             Header(g);
             g.Restore(header);
@@ -172,10 +196,11 @@ internal sealed partial class Scene : IDisposable
             DrawPanel(g);
         }
 
-        if (dirty.IntersectsWith(DockDirty))
+        if (DockReveal.Value > 0 && dirty.IntersectsWith(DockDirty))
         {
             if (plate == null) BakePlate();
             var d = Physical(State.Dock);
+            g.TranslateTransform(0, MathF.Round((Wall.Height - d.Y + 100 * Scale) * (1 - DockReveal.Value)));
             int pad = (plate!.Width - d.Width) / 2;
             g.DrawImageUnscaled(plate, d.X - pad, d.Y - pad);
             Reflect(g, d, d.Height * .46f);

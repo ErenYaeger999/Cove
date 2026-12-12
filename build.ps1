@@ -13,7 +13,7 @@ try {
     & $sdk build $project -c Release --no-restore
     if ($LASTEXITCODE) { throw 'Cove build failed.' }
     if ($Test -or $Package) {
-        & $sdk 'src/bin/Release/net10.0-windows/win-x64/Cove.dll' --test
+        & $sdk 'src/bin/Release/net10.0-windows10.0.19041.0/win-x64/Cove.dll' --test
         if ($LASTEXITCODE) { throw 'Cove verification failed.' }
     }
     if ($Publish) {
@@ -21,7 +21,7 @@ try {
         if ($LASTEXITCODE) { throw 'Cove publish failed.' }
     }
     if ($Render) {
-        & $sdk 'src/bin/Release/net10.0-windows/win-x64/Cove.dll' --render '.local/preview'
+        & $sdk 'src/bin/Release/net10.0-windows10.0.19041.0/win-x64/Cove.dll' --render '.local/preview'
         if ($LASTEXITCODE) { throw 'Cove snapshot failed.' }
     }
     if ($Package) {

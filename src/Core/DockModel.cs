@@ -1,4 +1,6 @@
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Cove;
 
@@ -6,6 +8,12 @@ internal sealed record DockApp(string Key, string Name, AppLink? Pin, IReadOnlyL
 {
     internal bool Running => Windows.Count > 0;
     internal bool Active => Windows.Any(w => w.Active);
+    internal DockApp[] Members { get; init; } = [];
+    internal bool IsGroup => Members.Length > 0;
+    // Only persist hashes of stable IDs. An HWND is valid for one session at most.
+    internal string SortId { get; } = Key.StartsWith("window:", StringComparison.Ordinal)
+        ? Key : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Key.ToUpperInvariant())));
+    internal string FirstId => IsGroup ? Members[0].SortId : SortId;
 }
 
 internal static class DockModel

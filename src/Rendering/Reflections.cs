@@ -76,9 +76,9 @@ internal sealed partial class Scene
         if (light == null || State.Material != Finish.Clear || !State.Animate) return;
         Reflect(g, panelArea, 30 * Scale);
         if (builtPane != Pane.Controls) return;
-        for (int i = 0; i < 4; i++)
+        foreach (var row in ControlRows())
         {
-            var area = Physical(RowBounds(i));
+            var area = Physical(row);
             area.Offset(panelArea.Location);
             Reflect(g, area, RowRadius * Scale, true);
         }

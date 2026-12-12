@@ -1,8 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
-using System.Text;
 using Timer = System.Windows.Forms.Timer;
 
 namespace Cove;
@@ -23,7 +21,14 @@ internal sealed partial class PreviewWindow
 
     private void ConnectShell()
     {
-        changes.Tick += (_, _) => { changes.Stop(); if (!Suspended) feed?.Request(); };
+        if (probe == null) ConnectDock();
+        changes.Tick += (_, _) =>
+        {
+            changes.Stop();
+            if (Suspended) return;
+            if (IsDesktop) EvaluateVisibility();
+            feed?.Request();
+        };
         statusPoll.Tick += (_, _) => RefreshStatus();
         status = new SystemStatus(QueueStatus);
         feed = new DesktopFeed(ReceiveApps);
@@ -39,6 +44,7 @@ internal sealed partial class PreviewWindow
     {
         if (stopping) return;
         stopping = true;
+        DisconnectDock();
         windows?.Dispose();
         pinEvents?.Dispose();
         feed?.Dispose();
@@ -61,6 +67,7 @@ internal sealed partial class PreviewWindow
                 var oldDock = scene.DockDirty;
                 if (nav >= 0 && !scene.Apps.Select(a => a.Key).SequenceEqual(next.Select(a => a.Key))) nav = -1;
                 scene.SetApps(next, images);
+                ValidatePreview();
                 shellUpdates++;
                 if (scene.HasPanel) Redraw(Rectangle.Union(oldArea, scene.PanelDirty));
                 Redraw(Rectangle.Union(oldDock, scene.DockDirty));
@@ -90,7 +97,7 @@ internal sealed partial class PreviewWindow
         var old = scene.PanelDirty;
         if (!scene.SetStatus(status.Read())) return;
         Redraw(scene.HeaderDirty);
-        if (scene.State.Panel == Pane.Controls) Redraw(Rectangle.Union(old,scene.PanelDirty));
+        if (scene.State.Panel == Pane.Controls) Redraw(Rectangle.Union(old, scene.PanelDirty));
     }
 
     private void HighlightHeader(Command cmd)
@@ -140,7 +147,13 @@ internal sealed partial class PreviewWindow
 
     private void ShowMenu(ContextMenuStrip menu, Point at)
     {
-        menu.Closed += (_, _) => { if (IsHandleCreated) BeginInvoke(new Action(menu.Dispose)); else menu.Dispose(); };
+        CloseDockPreview();
+        dockMenu = menu;
+        menu.Closed += (_, _) =>
+        {
+            if (dockMenu == menu) dockMenu = null;
+            if (IsHandleCreated) BeginInvoke(new Action(menu.Dispose)); else menu.Dispose();
+        };
         menu.Show(this, at);
     }
 
@@ -148,14 +161,7 @@ internal sealed partial class PreviewWindow
     {
         if (cmd >= Command.App)
         {
-            if (scene.GetApp(cmd) is { } app)
-            {
-                if (app.Windows.Count > 1) ShowAppMenu(app, nav >= 0 ?
-                    new Point((int)(scene.State.Center(nav) * scene.Scale), (int)(scene.State.Dock.Top * scene.Scale)) :
-                    PointToClient(Cursor.Position));
-                else if (app.Running) SwitchWindow(app.Windows[0]);
-                else if (app.Pin != null) Launch(app.Pin);
-            }
+            if (scene.GetApp(cmd) is { } app) SelectDockApp(app, false);
             return true;
         }
         if (cmd is Command.Quiet or Command.Louder or Command.Mute)
@@ -197,7 +203,7 @@ internal sealed partial class PreviewWindow
 
     private void SwitchWindow(AppWindow window)
     {
-        if (RunningApps.Activate(window.Handle))
+        if (RunningApps.Matches(window) && RunningApps.Activate(window.Handle))
         {
             if (scene.HasPanel) Run(Command.Close);
         }
@@ -205,21 +211,18 @@ internal sealed partial class PreviewWindow
         feed?.Request();
     }
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetWindowText(nint hwnd, StringBuilder title, int capacity);
-
     private void ShowAppMenu(DockApp app, Point at)
     {
         var menu = new ContextMenuStrip();
-        menu.Items.Add(app.Name.Replace("&", "&&") + (app.Pin != null ? "   ·   已固定" : "   ·   运行中")).Enabled = false;
+        menu.Items.Add(app.Name.Replace("&", "&&") +
+            (app.IsGroup ? "   ·   应用组" : app.Pin != null ? "   ·   已固定" : "   ·   运行中")).Enabled = false;
         menu.Items.Add(new ToolStripSeparator());
+        foreach (var member in app.Members)
+            menu.Items.Add(member.Name.Replace("&", "&&"), null, (_, _) => SelectDockApp(member, false));
         int i = 0;
         foreach (var window in app.Windows)
         {
-            // Resolve human-readable titles only for the local menu, never in logs.
-            var text = new StringBuilder(90);
-            GetWindowText(window.Handle, text, text.Capacity);
-            string label = text.ToString().Trim();
+            string label = RunningApps.Caption(window);
             if (label.Length > 52) label = label[..51] + "…";
             if (label.Length == 0 || app.Windows.Count == 1) label = "切换到窗口" + (app.Windows.Count > 1 ? " " + (i + 1) : "");
             menu.Items.Add(label.Replace("&", "&&"), null, (_, _) => SwitchWindow(window));
@@ -227,6 +230,13 @@ internal sealed partial class PreviewWindow
         }
         if (app.Pin is { } link)
             menu.Items.Add(app.Running ? "再次启动" : "打开", null, (_, _) => Launch(link));
+        if (scene.Arrangement.Customized)
+        {
+            menu.Items.Add(new ToolStripSeparator());
+            if (scene.Arrangement.Grouped(app))
+                menu.Items.Add("解散应用组", null, (_, _) => { scene.Arrangement.Split(app); SaveArrangement(); });
+            menu.Items.Add("恢复系统顺序并解散所有组", null, (_, _) => { scene.Arrangement.Reset(); SaveArrangement(); });
+        }
         ShowMenu(menu, new Point(Math.Clamp(at.X, 0, ClientSize.Width), Math.Clamp(at.Y, 0, ClientSize.Height)));
     }
 }

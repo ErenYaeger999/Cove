@@ -6,19 +6,22 @@ internal sealed partial class Scene
 {
     private readonly Dictionary<string, Bitmap> appIcons = [];
     internal DockApp[] Apps { get; private set; } = [];
+    internal DockApp[] DockSlots { get; private set; } = [];
+    internal DockArrangement Arrangement { get; set; } = new();
+    internal readonly HashSet<nint> Attention = [];
+    internal string? PreviewKey, DragSource, DragTarget;
+    internal bool MergeTarget, FileTarget;
+    private Command[] slotCommands = [];
     internal int ResolvedIcons => appIcons.Count;
     private bool live;
     private int appPage;
     private int PageCount => Math.Max(1, (Apps.Length + 7) / 8);
-    private bool Overflow => live && Apps.Length + 3 > State.Count;
+    private bool Overflow => live && DockSlots.Length + 3 > State.Count;
     private int VisibleApps => State.Count - (Overflow ? 4 : 3);
 
     internal void SetApps(DockApp[] apps, Dictionary<string, Bitmap> images)
     {
-        bool previousLive = live;
         live = true;
-        bool same = previousLive && Apps.Length == apps.Length &&
-            Apps.Zip(apps).All(p => p.First.Key == p.Second.Key && p.First.Name == p.Second.Name);
         foreach (var key in appIcons.Keys.ToArray())
             if (images.ContainsKey(key) || !apps.Any(app => app.Key == key))
             {
@@ -27,18 +30,20 @@ internal sealed partial class Scene
             }
         foreach (var (key, image) in images) appIcons[key] = image;
         Apps = apps;
+        // The launcher remains flat, independent of the user's local Dock folders.
+        DockSlots = Arrangement.Project(apps);
+        var indices = apps.Select((a, i) => (a.Key, i)).ToDictionary(pair => pair.Key, pair => pair.i);
+        slotCommands = DockSlots.Select((a, i) => Command.App + (a.IsGroup ? apps.Length + i : indices[a.Key])).ToArray();
+        Attention.RemoveWhere(hwnd => !apps.Any(a => a.Windows.Any(w => w.Handle == hwnd && !w.Active)));
         appPage = Math.Min(appPage, PageCount - 1);
         if (Wall == null) return;
-        if (!same)
+        int count = State.Count;
+        LayoutApps();
+        if (count != State.Count)
         {
-            int count = State.Count;
-            LayoutApps();
-            if (count != State.Count)
-            {
-                InvalidateMaterial();
-                if (HasPanel) PreparePanel(State.Panel, State.Selected);
-                else PreparePanel(settingsPage, State.SettingsIndex);
-            }
+            InvalidateMaterial();
+            if (HasPanel) PreparePanel(State.Panel, State.Selected);
+            else PreparePanel(settingsPage, State.SettingsIndex);
         }
         if (builtPane == Pane.Apps)
         {
@@ -49,7 +54,7 @@ internal sealed partial class Scene
 
     private void LayoutApps()
     {
-        if (live) State.SetCount(Math.Min(Apps.Length + 3, State.MaxSlots));
+        if (live) State.SetCount(Math.Min(DockSlots.Length + 3, State.MaxSlots));
     }
     internal Command IconCommand(int index)
     {
@@ -57,12 +62,14 @@ internal sealed partial class Scene
         if (!live || index == 0) return Command.Icons + index;
         if (index == State.SettingsIndex) return Command.Settings;
         if (index == State.Count - 1) return Command.Bin;
-        return index <= VisibleApps ? Command.App + index - 1 : Command.More;
+        return index <= VisibleApps ? slotCommands[index - 1] : Command.More;
     }
     internal DockApp? GetApp(Command cmd)
     {
         int index = cmd - Command.App;
-        return index >= 0 && index < Apps.Length ? Apps[index] : null;
+        if (index >= 0 && index < Apps.Length) return Apps[index];
+        index -= Apps.Length;
+        return index >= 0 && index < DockSlots.Length && DockSlots[index].IsGroup ? DockSlots[index] : null;
     }
 
     private static string Short(string value, int count)
@@ -71,8 +78,17 @@ internal sealed partial class Scene
         return indices.Length <= count ? value : value[..indices[count - 1]] + "…";
     }
 
-    private void DrawApp(Graphics g, DockApp app, RectangleF tile)
+    internal void DrawApp(Graphics g, DockApp app, RectangleF tile)
     {
+        if (app.IsGroup)
+        {
+            Glass.Fill(g, tile, tile.Width * .25f, Color.FromArgb(198, 235, 241, 252));
+            float n = tile.Width;
+            for (int i = 0; i < Math.Min(4, app.Members.Length); i++)
+                DrawApp(g, app.Members[i], new(tile.X + n * (.09f + i % 2 * .43f),
+                    tile.Y + n * (.09f + i / 2 * .43f), .39f * n, .39f * n));
+            return;
+        }
         if (appIcons.TryGetValue(app.Key, out var bitmap))
         {
             g.DrawImage(bitmap, tile);
@@ -100,9 +116,26 @@ internal sealed partial class Scene
             string caption;
             if (app != null)
             {
+                if (app.Key == DragTarget)
+                {
+                    Glass.Fill(g, RectangleF.Inflate(tile, 5, 5), tile.Width * .3f,
+                        MergeTarget || FileTarget ? Color.FromArgb(232, 32, 120, 243) : Color.FromArgb(154, Color.White));
+                }
+                if (app.Key == DragSource) tile.Inflate(-tile.Width * .12f, -tile.Height * .12f);
                 DrawApp(g, app, tile);
                 caption = Short(app.Name, 18);
-                if (app.Windows.Count > 1) caption += "  ·  " + app.Windows.Count;
+                if (app.IsGroup) caption += "  ·  " + app.Members.Length + " 个应用";
+                else if (app.Windows.Count > 1) caption += "  ·  " + app.Windows.Count;
+                if (app.Key == DragTarget)
+                    caption = FileTarget ? "用 " + Short(app.Name, 12) + " 打开" :
+                        MergeTarget ? "松开以合并应用" : "松开以排序 · 停留以成组";
+                if (Attention.Count > 0 && app.Windows.Any(w => Attention.Contains(w.Handle)))
+                {
+                    float d = tile.Width * .25f;
+                    var badge = new RectangleF(tile.Right - d * .8f, tile.Top - d * .14f, d, d);
+                    Glass.Fill(g, RectangleF.Inflate(badge, 1.4f, 1.4f), d, Color.White);
+                    Glass.Fill(g, badge, d, Color.FromArgb(243, 57, 77));
+                }
             }
             else if (action == Command.More)
             {
@@ -125,7 +158,7 @@ internal sealed partial class Scene
                 Glass.Fill(g, RectangleF.Inflate(p, .65f, .65f), 3, Color.FromArgb(115, 255, 255, 255));
                 Glass.Fill(g, p, 2, Color.FromArgb(225, 14, 23, 44));
             }
-            if (i != State.Hover || HasPanel) continue;
+            if (i != State.Hover || HasPanel || PreviewKey != null) continue;
             using var font = new Font("Microsoft YaHei UI", 14, GraphicsUnit.Pixel);
             float width = Math.Min(State.Width - 16, 25 + g.MeasureString(caption, font).Width);
             float cx = Math.Clamp(mid, width / 2 + 8, State.Width - width / 2 - 8);

@@ -8,7 +8,10 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Cove;
 
-internal sealed record AppWindow(nint Handle, string Name, string? Executable, string? AppId, bool Active);
+internal sealed record AppWindow(nint Handle, string Name, string? Executable, string? AppId, bool Active)
+{
+    internal uint OwnerProcess { get; init; }
+}
 
 internal static class RunningApps
 {
@@ -32,6 +35,8 @@ internal static class RunningApps
     [DllImport("user32")] private static extern bool ShowWindowAsync(nint window, int command);
     [DllImport("user32")] private static extern bool SetForegroundWindow(nint window);
     [DllImport("user32")] private static extern int GetWindowTextLengthW(nint window);
+    [DllImport("user32", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(nint window, StringBuilder title, int capacity);
     [DllImport("user32", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(nint window, StringBuilder name, int size);
     [DllImport("dwmapi")] private static extern int DwmGetWindowAttribute(nint window, uint attribute, out int value, uint size);
@@ -112,6 +117,7 @@ internal static class RunningApps
         EnumWindows((window, _) =>
         {
             if (window == shell || !Candidate(window, out uint pid)) return true;
+            uint ownerProcess = pid;
             var cls = ClassName(window);
             if (cls is "" or "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or
                 "NotifyIconOverflowWindow" or "MultitaskingViewFrame" or "XamlExplorerHostIslandWindow") return true;
@@ -129,11 +135,27 @@ internal static class RunningApps
             }
             if (!identities.TryGetValue(pid, out var identity)) identities[pid] = identity = Identity(pid);
             var name = Name(identity.Path, cls);
-            if (name != null) results.Add(new(window, name, identity.Path, identity.Id, window == active || window == owner));
+            if (name != null) results.Add(new(window, name, identity.Path, identity.Id, window == active || window == owner)
+            { OwnerProcess = ownerProcess });
             return true;
         }, 0);
         return results;
     }
+
+    internal static nint ForegroundRoot => GetAncestor(GetForegroundWindow(), RootOwner);
+
+    internal static bool Matches(AppWindow window) =>
+        Candidate(window.Handle, out uint pid) && pid == window.OwnerProcess && window.Handle != GetShellWindow();
+
+    internal static string Caption(AppWindow window)
+    {
+        if (!Matches(window)) return "";
+        var text = new StringBuilder(128);
+        return GetWindowText(window.Handle, text, text.Capacity) > 0 ? text.ToString().Trim() : "";
+    }
+
+    internal static bool Minimize(AppWindow window) => Matches(window) && IsWindowEnabled(window.Handle) &&
+        !IsIconic(window.Handle) && ShowWindowAsync(window.Handle, 6); // SW_MINIMIZE
 
     internal static bool Activate(nint handle)
     {

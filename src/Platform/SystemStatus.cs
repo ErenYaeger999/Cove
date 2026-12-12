@@ -11,7 +11,7 @@ internal enum StatusAction { Input, Power, Volume, Network }
 internal sealed record StatusSnapshot(string Input, int? BatteryPercent, bool Charging,
     int? VolumePercent, bool Muted, bool Connected, bool Wireless);
 
-internal sealed class SystemStatus : IDisposable
+internal sealed partial class SystemStatus : IDisposable
 {
     private volatile Action? changed;
     private volatile bool refreshNetwork = true;
@@ -188,8 +188,9 @@ internal sealed class SystemStatus : IDisposable
                 if (devices.GetDefaultAudioEndpoint(0, 0, out output) < 0 || output == null)
                     return false; // eRender, eConsole
                 Guid iid = typeof(IAudioEndpointVolume).GUID;
-                if (output.Activate(ref iid, 23, 0, out outputVolume) < 0 || outputVolume == null)
+                if (output.Activate(ref iid, 23, 0, out object raw) < 0 || raw == null)
                     return false; // CLSCTX_ALL
+                outputVolume = (IAudioEndpointVolume)raw;
                 volumeNotifications = outputVolume.RegisterControlChangeNotify(audioChanges) >= 0;
             }
             success = operation(outputVolume);
@@ -262,7 +263,9 @@ internal sealed class SystemStatus : IDisposable
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDevice
     {
-        [PreserveSig] int Activate(ref Guid id, uint context, nint parameters, out IAudioEndpointVolume endpoint);
+        [PreserveSig]
+        int Activate(ref Guid id, uint context, nint parameters,
+            [MarshalAs(UnmanagedType.IUnknown)] out object endpoint);
     }
 
     // Keep the COM slots in the exact order declared by endpointvolume.h.

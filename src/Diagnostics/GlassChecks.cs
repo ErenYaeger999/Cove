@@ -11,8 +11,10 @@ internal static class GlassChecks
     {
         using var circle = Glass.Round(new(0, 0, 32, 32), 16);
         Require(!circle.IsVisible(2, 2) && circle.IsVisible(16, 1), "round control radius");
+        CheckTransparentFade();
         foreach (float scale in new[] { .75f, 1.25f, 1.875f })
         {
+            CheckPanelFade(scale);
             int width = (int)(384 * scale), height = (int)(202 * scale);
             using var wall = new Bitmap(width, height, Glass.Argb);
             using (var g = Graphics.FromImage(wall))
@@ -67,5 +69,83 @@ internal static class GlassChecks
         scene.Act(Command.Animate);
         scene.Act(Command.Frost);
         Require(scene.MoveLight(point).IsEmpty, "no moving light on frost");
+    }
+
+    private static void CheckTransparentFade()
+    {
+        using var scene = new Scene();
+        scene.SetBackground(new Bitmap(960, 720, Glass.Argb), 1, true);
+        scene.Act(Command.Settings);
+        scene.State.Advance(.04f);
+        using var frame = scene.Snapshot();
+        var bounds = scene.PanelDirty;
+        int cx = bounds.Left + bounds.Width / 2;
+        int alpha = frame.GetPixel(cx, bounds.Top + bounds.Height / 2).A;
+        Require(Math.Abs(alpha - 255 * scene.State.Reveal.Value) < 2, "panel fade lost alpha");
+        Require(frame.GetPixel(bounds.Left + 3, bounds.Bottom - 3).A == 0, "opaque shadow corners");
+        Require(Enumerable.Range(1, 20).Any(i => frame.GetPixel(cx, bounds.Bottom - i).A is > 0 and < 100),
+            "missing translucent panel shadow");
+    }
+
+    private static void CheckPanelFade(float scale)
+    {
+        using var scene = new Scene();
+        var wall = new Bitmap((int)(960 * scale), (int)(720 * scale), Glass.Argb);
+        using (var g = Graphics.FromImage(wall))
+        {
+            g.Clear(Color.MidnightBlue);
+            for (int y = 0; y < wall.Height; y += 23) g.FillRectangle(Brushes.White, 0, y, wall.Width, 11);
+        }
+        scene.SetBackground(wall, scale, true);
+        var state = scene.State;
+        foreach (var entry in new[] { Command.Settings, Command.Network })
+        {
+            using var closed = scene.Snapshot();
+            scene.Act(entry);
+            state.Advance(.3f);
+            using var open = scene.Snapshot();
+            Rectangle area = scene.PanelDirty;
+
+            // A fixed glass sample must blend the same two screen pixels throughout
+            // the fade. Use the settled hit map so this also covers layout changes.
+            var hits = new List<(Point Pixel, Command Action)>();
+            int margin = (int)Math.Ceiling(21 * scale);
+            for (int y = area.Top + margin; y < area.Bottom - margin; y += 3)
+                for (int x = area.Left; x < area.Right; x += 19)
+                    if (scene.Hit(new(x, y)) is var action and not (Command.None or Command.Close))
+                        hits.Add((new(x, y), action));
+            Require(hits.Count > 0, "missing panel controls");
+
+            void CheckFrame()
+            {
+                using var frame = scene.Snapshot();
+                float t = state.Reveal.Value;
+                Require(t is > 0 and < 1 && area == scene.PanelDirty, "unstable fade bounds");
+                // The selected status icon changes independently above the panel.
+                for (int y = Math.Max(area.Top, scene.HeaderDirty.Bottom); y < area.Bottom; y += 13)
+                    for (int x = area.Left; x < area.Right; x += 17)
+                    {
+                        int a = closed.GetPixel(x, y).R, b = open.GetPixel(x, y).R;
+                        Require(Math.Abs(frame.GetPixel(x, y).R - (a + (b - a) * t)) < 4,
+                            "wallpaper moved during liquid fade");
+                    }
+            }
+
+            scene.Act(Command.Close);
+            state.Advance(.02f);
+            CheckFrame();
+            Require(hits.All(h => scene.Hit(h.Pixel) == Command.None), "closing panel accepted click");
+            float before = state.Reveal.Value;
+            scene.Act(entry);
+            Require(state.Reveal.Value == before, "fade jumped on reversal");
+            state.Advance(.009f);
+            CheckFrame();
+            Require(hits.All(h => scene.Hit(h.Pixel) == h.Action), "fade hit map shifted");
+            scene.Act(Command.Animate);
+            Require(!state.Moving && state.Reveal.Value == 1, "reduced motion did not finish fade");
+            scene.Act(Command.Close);
+            Require(!scene.HasPanel && !state.Moving, "reduced motion did not close");
+            scene.Act(Command.Animate);
+        }
     }
 }
