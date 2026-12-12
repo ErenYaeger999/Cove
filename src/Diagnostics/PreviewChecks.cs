@@ -26,7 +26,9 @@ internal static class PreviewChecks
             using (var g = Graphics.FromImage(wall)) g.Clear(w == 690 ? Color.White : Color.MidnightBlue);
             scene.SetBackground(wall, dpi, true);
             Point Pixel(float x, float y) => new((int)Math.Round(x * scene.Scale), (int)Math.Round(y * scene.Scale));
-            Expect(scene.Hit(Pixel(193, 17)) == Command.Wallpaper, "Wallpaper menu entry missing.");
+            foreach (int menuX in new[] { 135, 193, 260 })
+                Expect(scene.Hit(Pixel(menuX, 17)) == Command.None, "Removed header command is still active.");
+            Expect(scene.Hit(Pixel(45, 17)) == Command.About, "Cove help missing.");
             for (int size = 0; size < 3; size++)
             {
                 scene.Act(Command.Small + size);
@@ -43,26 +45,45 @@ internal static class PreviewChecks
                 }
                 s.Leave();
                 Finish(s);
-                scene.Act(Command.Appearance);
+                var settings = scene.Hit(Pixel(s.Center(7), s.DockY));
+                scene.Act(settings);
                 Finish(s);
+                Expect(s.Selected == 7 && s.Panel is Pane.Appearance or Pane.Wallpaper, "Settings icon missing.");
+                float x = Math.Clamp(s.Center(7) - 181, 26, s.Width - 388);
+                float y = s.Dock.Top - 452;
+                var anchor = scene.PanelDirty;
+                scene.Act(scene.Hit(Pixel(x + 101, y + 80)));
+                Expect(s.Panel == Pane.Appearance && !s.Moving, "Appearance tab re-opened panel.");
                 using (scene.Snapshot()) { }
-                scene.FocusNext(1);
+                for (int i = 0; i < 3; i++) scene.FocusNext(1);
                 Expect(scene.Focused == Command.Clear, "Missing material choices.");
-                scene.Act(Command.Wallpaper);
-                Finish(s);
+                scene.FocusNext(-1);
+                Expect(scene.Focused == Command.Wallpaper && scene.Hit(Pixel(x + 260, y + 80)) == Command.Wallpaper, "Wallpaper tab.");
+                scene.Act(scene.Focused);
+                Expect(scene.Focused == Command.Wallpaper && anchor == scene.PanelDirty && !s.Moving, "Tab focus or anchor shifted.");
                 using (scene.Snapshot()) { }
-                float x = Math.Clamp(s.Center(3) - 181, 26, s.Width - 388);
-                float y = s.Dock.Top - 438;
-                foreach (var (cx, cy, action) in new[] { (92, 292, Command.Open), (236, 292, Command.Follow), (180, 344, Command.Personalize) })
+                foreach (var (cx, cy, action) in new[] { (92, 314, Command.Open), (236, 314, Command.Follow), (180, 363, Command.Personalize) })
                 {
                     scene.FocusNext(1);
                     Expect(scene.Focused == action && scene.Hit(Pixel(x + cx, y + cy)) == action, "Wallpaper action unreachable.");
                 }
+                scene.Act(settings);
+                s.Advance(.055f);
+                float mid = s.Reveal.Value;
+                Expect(mid is > 0 and < 1, "Missing exit motion.");
+                scene.Act(settings);
+                Expect(s.Reveal.Value == mid && s.Panel == Pane.Wallpaper, "Reversal jumped or lost the active page.");
+                Finish(s);
                 scene.Act(Command.Close);
                 Finish(s);
                 Expect(!scene.HasPanel && s.Strength.Value == 0, "Close did not settle.");
             }
         }
+        scene.Act(Command.Icons + 3);
+        Finish(s);
+        Expect(s.Panel == Pane.Info && s.Selected == 3, "Photos should not lead to settings.");
+        scene.Act(Command.Close);
+        Finish(s);
         scene.Act(Command.Animate);
         scene.Act(Command.Icons);
         Expect(!s.Moving && s.Panel == Pane.Apps && s.Reveal.Value == 1, "Reduced motion failed.");
@@ -70,6 +91,8 @@ internal static class PreviewChecks
         Expect(scene.Hit(new Point(10, 10)) == Command.Close, "Hidden menu consumed input.");
         scene.Act(Command.Close);
         Expect(!s.Moving && !scene.HasPanel, "Reduced motion close failed.");
+        scene.Act(Command.Settings);
+        Expect(s.Panel == Pane.Wallpaper && !s.Moving, "Hidden header blocked access.");
     }
 
     internal static void Render(string folder)
@@ -87,6 +110,9 @@ internal static class PreviewChecks
         Save("desktop");
         scene.State.PointTo(4, scene.State.Center(4));
         Save("hover");
+        scene.State.Leave();
+        scene.State.PointTo(7, scene.State.Center(7));
+        Save("settings");
         scene.State.Leave();
         scene.Act(Command.Appearance);
         Save("appearance");

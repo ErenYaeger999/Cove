@@ -3,8 +3,6 @@ using System.Drawing.Imaging;
 
 namespace Cove;
 
-internal enum Finish { Clear, Frost, Solid }
-
 // Rebuild only on background, geometry or material changes. The preview never
 // captures other windows. The optical model works on a local, bounded crop.
 internal static class Glass

@@ -16,7 +16,7 @@ internal sealed partial class PreviewWindow : Form
 
     public PreviewWindow()
     {
-        Text = "Cove   ·   桌面预览                              F1  帮助     F2  外观     Ctrl + O  壁纸";
+        Text = "Cove   ·   桌面预览";
         StartPosition = FormStartPosition.CenterScreen;
         var work = Screen.PrimaryScreen!.WorkingArea;
         MinimumSize = new Size(720, 510);
@@ -107,12 +107,17 @@ internal sealed partial class PreviewWindow : Form
 
     private void Frame(float dt)
     {
+        long start = probe == "popup" ? Stopwatch.GetTimestamp() : 0;
         var s = scene.State;
         if (sweep) Sweep();
         bool panel = s.Reveal.Moving;
+        var region = panel ? scene.PanelDirty : scene.DockDirty;
+        bool dockMoving = s.Strength.Moving || s.Focus.Moving;
         s.Advance(dt);
-        Redraw(panel ? ClientRectangle : scene.DockDirty);
+        if (panel && (dockMoving || !scene.HasPanel)) region = Rectangle.Union(region, scene.DockDirty);
+        Redraw(region);
         if (surface == null) Update();
+        if (start != 0) RecordPopupFrame(start);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -143,11 +148,9 @@ internal sealed partial class PreviewWindow : Form
         if (e.Button == MouseButtons.Right)
         {
             var menu = new ContextMenuStrip();
-            menu.Items.Add("更换壁纸…", null, (_, _) => Run(Command.Open));
-            menu.Items.Add("跟随系统壁纸", null, (_, _) => Run(Command.Follow));
-            menu.Items.Add("Windows 背景设置", null, (_, _) => Run(Command.Personalize));
+            menu.Items.Add("桌面设置", null, (_, _) => Run(Command.Settings));
+            menu.Items.Add("更换壁纸…", null, (_, _) => Run(Command.Wallpaper));
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("程序坞外观", null, (_, _) => Run(Command.Appearance));
             menu.Items.Add("退出预览", null, (_, _) => Close());
             // The menu is non-modal and owns its lifetime until Closed.
             menu.Closed += (_, _) => { if (IsHandleCreated) BeginInvoke(new Action(menu.Dispose)); else menu.Dispose(); };
@@ -182,7 +185,22 @@ internal sealed partial class PreviewWindow : Form
             try { Process.Start(new ProcessStartInfo("ms-settings:personalization-background") { UseShellExecute = true }); }
             catch (System.ComponentModel.Win32Exception) { MessageBox.Show(this, "请打开 Windows 设置 → 个性化 → 背景。"); }
         }
-        else scene.Act(cmd);
+        else
+        {
+            bool hadPanel = scene.HasPanel;
+            var oldArea = scene.PanelDirty;
+            var oldDock = scene.DockDirty;
+            bool hadMenu = scene.State.MenuBar;
+            scene.Act(cmd);
+            ArmMinute();
+            if (hadPanel) Invalidate(oldArea);
+            if (scene.HasPanel && scene.State.Reveal.Value > 0) Invalidate(scene.PanelDirty);
+            if (hadMenu != scene.State.MenuBar)
+                Invalidate(new Rectangle(0, 0, ClientSize.Width, (int)Math.Ceiling(scene.Scale * 36)));
+            // Dock labels, selection dots and changes in density share this strip.
+            Invalidate(Rectangle.Union(oldDock, scene.DockDirty));
+            return;
+        }
         ArmMinute();
         Invalidate();
     }
@@ -193,7 +211,7 @@ internal sealed partial class PreviewWindow : Form
         switch (key)
         {
             case Keys.F1: Run(Command.About); break;
-            case Keys.F2: Run(Command.Appearance); break;
+            case Keys.F2: Run(Command.Settings); break;
             case Keys.Control | Keys.O: Run(Command.Open); break;
             case Keys.Escape:
                 if (scene.HasPanel) Run(Command.Close); else Close();
@@ -228,6 +246,7 @@ internal sealed partial class PreviewWindow : Form
             minute.Dispose();
             resize.Dispose();
             probeTimer?.Dispose();
+            toggleTimer?.Dispose();
             surface?.Dispose();
             canvas?.Dispose();
             scene.Dispose();

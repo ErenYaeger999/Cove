@@ -1,12 +1,22 @@
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 
 namespace Cove;
 
 internal sealed partial class Scene
 {
+    private Pane settingsPage = Pane.Appearance;
+    private int builtIndex = -1;
+    private int Padding => (int)Math.Ceiling(20 * Scale);
+    private const float Lift = 20;
+    private static bool IsSettings(Pane pane) => pane is Pane.Appearance or Pane.Wallpaper;
+
     internal void Act(Command command)
     {
         if (command == Command.None) return;
+        if (command == Command.Icons + Interaction.SettingsIndex) command = Command.Settings;
+        var focus = Focused;
+        bool refresh = false;
         if (command >= Command.Icons)
         {
             int i = command - Command.Icons;
@@ -14,33 +24,42 @@ internal sealed partial class Scene
             switch (i)
             {
                 case 0: State.Show(Pane.Apps, 0); break;
-                case 3: State.Show(Pane.Wallpaper, 3); break;
                 case 6: State.Show(Pane.Calendar, 6); break;
-                case 7: State.Show(Pane.Appearance, 7); break;
-                default:
-                    if (State.Panel == Pane.Info && State.Selected == i) State.Show(Pane.None);
-                    else { running.Add(i); State.Show(Pane.Info, i); }
-                    break;
+                default: running.Add(i); State.Show(Pane.Info, i); break;
             }
         }
         else switch (command)
             {
-                case Command.Close: State.Show(Pane.None); return;
-                case Command.Appearance: State.Show(Pane.Appearance, 7); break;
-                case Command.Wallpaper: State.Show(Pane.Wallpaper, 3); break;
+                case Command.Close: State.Show(Pane.None); break;
+                case Command.Settings: State.Show(settingsPage, Interaction.SettingsIndex); break;
+                case Command.Appearance or Command.Wallpaper:
+                    settingsPage = command == Command.Appearance ? Pane.Appearance : Pane.Wallpaper;
+                    if (settingsPage != State.Panel || State.Reveal.Target == 0)
+                        State.Show(settingsPage, Interaction.SettingsIndex);
+                    break;
                 case Command.About: State.Show(Pane.About); break;
                 case Command.Clear or Command.Frost or Command.Solid:
-                    State.Material = (Finish)(command - Command.Clear);
-                    InvalidateMaterial(); break;
+                    var material = (Finish)(command - Command.Clear);
+                    if (State.Material == material) return;
+                    State.Material = material;
+                    InvalidateMaterial();
+                    break;
                 case Command.Small or Command.Medium or Command.Large:
-                    State.SizeMode = command - Command.Small;
+                    int size = command - Command.Small;
+                    if (State.SizeMode == size) return;
+                    State.SizeMode = size;
                     State.Leave();
-                    InvalidateMaterial(); break;
-                case Command.Zoom: State.Zoom = !State.Zoom; State.Leave(); break;
-                case Command.Animate: State.Animate = !State.Animate; State.Advance(0); break;
-                case Command.MenuBar: State.MenuBar = !State.MenuBar; break;
+                    InvalidateMaterial();
+                    break;
+                case Command.Zoom: State.Zoom = !State.Zoom; State.Leave(); refresh = true; break;
+                case Command.Animate: State.Animate = !State.Animate; State.Advance(0); refresh = true; break;
+                case Command.MenuBar: State.MenuBar = !State.MenuBar; refresh = true; break;
             }
-        if (State.Reveal.Target != 0) ResetPanel();
+        keyboard = -1;
+        if (State.Reveal.Target == 0) return;
+        if (refresh) ResetPanel();
+        PreparePanel(State.Panel, State.Selected);
+        if (focus == command) keyboard = buttons.FindIndex(item => item.action == command);
     }
 
     internal Command Hit(Point pixel)
@@ -48,52 +67,86 @@ internal sealed partial class Scene
         float x = pixel.X / Scale, y = pixel.Y / Scale;
         if (State.MenuBar && y < 35)
         {
-            foreach (var item in menu)
-                if (x >= item.x && x < item.x + item.w) return item.action;
+            if (x >= 12 && x < 104) return Command.About;
             if (x > State.Width - 165) return Command.Icons + 6;
         }
         int icon = State.IndexAt(x, y);
         if (icon >= 0) return Command.Icons + icon;
-        if (HasPanel && panel != null && panelArea.Contains(pixel))
+        if (HasPanel && panel != null)
         {
-            if (State.Reveal.Value < .85f) return Command.None;
-            foreach (var item in buttons)
-                if (item.rect.Contains((pixel.X - panelArea.X) / Scale, (pixel.Y - panelArea.Y) / Scale))
-                    return item.action;
-            return Command.None;
+            float localX = (pixel.X - panelArea.X) / Scale;
+            float localY = (pixel.Y - panelArea.Y) / Scale - Lift * (1 - State.Reveal.Value);
+            if (localX >= 0 && localX < panelArea.Width / Scale && localY >= 0 && localY < panelArea.Height / Scale)
+            {
+                if (State.Reveal.Target == 0 || State.Reveal.Value < .65f) return Command.None;
+                foreach (var item in buttons)
+                    if (item.rect.Contains(localX, localY)) return item.action;
+                return Command.None;
+            }
         }
         return HasPanel ? Command.Close : Command.None;
     }
 
     internal void FocusNext(int direction)
     {
-        if (!HasPanel || buttons.Count == 0) return;
+        if (!HasPanel || State.Reveal.Target == 0 || buttons.Count == 0) return;
         keyboard = keyboard < 0 ? (direction == 1 ? 0 : buttons.Count - 1) :
             (keyboard + direction + buttons.Count) % buttons.Count;
     }
-    internal Command Focused => keyboard < 0 || keyboard >= buttons.Count ? Command.None : buttons[keyboard].action;
+    internal Command Focused => !HasPanel || keyboard < 0 || keyboard >= buttons.Count ? Command.None : buttons[keyboard].action;
 
-    private void BuildPanel()
+    // The union of all translated bounds includes the shadow and the closing
+    // frame. It is stable during motion, even if a frame is skipped.
+    internal Rectangle PanelDirty
     {
-        ResetPanel();
-        builtPane = State.Panel;
-        const float w = 362;
-        float h = builtPane switch
+        get
         {
-            Pane.Wallpaper => 388,
-            Pane.Appearance => 402,
+            var bounds = Rectangle.Inflate(panelArea, Padding + 1, Padding + 1);
+            bounds.Height += (int)Math.Ceiling(Lift * Scale);
+            return Rectangle.Intersect(bounds, new Rectangle(Point.Empty, Wall.Size));
+        }
+    }
+
+    private Bitmap BakePopup()
+    {
+        int pad = Padding;
+        var frame = new Bitmap(panelArea.Width + 2 * pad, panelArea.Height + 2 * pad, Glass.Argb);
+        using var g = Graphics.FromImage(frame);
+        Setup(g);
+        Glass.Shadow(g, new Rectangle(pad, pad, panelArea.Width, panelArea.Height), 30 * Scale, Scale);
+        using var material = Glass.Bake(Wall, panelArea, 30 * Scale, Scale, State.Material, true);
+        g.DrawImageUnscaled(material, pad, pad);
+        return frame;
+    }
+
+    private void PreparePanel(Pane pane, int index)
+    {
+        if (panel != null && builtPane == pane && builtIndex == index) return;
+        ResetPanel();
+        builtPane = pane;
+        builtIndex = index;
+        const float w = 362;
+        float h = pane switch
+        {
+            Pane.Wallpaper or Pane.Appearance => 402,
             Pane.Apps => 326,
             Pane.Calendar => 350,
             Pane.Info => 204,
             _ => 310
         };
-        float anchor = State.Selected >= 0 ? State.Center(State.Selected) : State.Width / 2;
+        float anchor = index >= 0 ? State.Center(index) : State.Width / 2;
         float x = Math.Clamp(anchor - w / 2, 26, State.Width - w - 26);
         float y = State.Dock.Top - 50 - h;
         panelArea = Physical(new(x, y, w, h));
-        panel = Glass.Bake(Wall, panelArea, 30 * Scale, Scale, State.Material, true);
+        if (IsSettings(pane))
+        {
+            settingsGlass ??= BakePopup();
+            panel = (Bitmap)settingsGlass.Clone();
+        }
+        else panel = BakePopup();
         using var g = Graphics.FromImage(panel);
         Setup(g);
+        g.TranslateTransform(Padding, Padding);
         g.ScaleTransform(Scale, Scale);
 
         void Segment(float yy, string[] options, int current, Command first)
@@ -120,16 +173,33 @@ internal sealed partial class Scene
             Text(g, title, r.X + r.Width / 2, r.Y + r.Height / 2 - .5f, 14, primary ? Color.White : Ink, true, StringAlignment.Center);
             buttons.Add((r, a));
         }
-        string title = builtPane switch
+        if (IsSettings(pane))
         {
-            Pane.Wallpaper => "桌面壁纸",
-            Pane.Appearance => "程序坞外观",
-            Pane.Apps => "启动台",
-            Pane.Calendar => DateTime.Today.ToString("yyyy 年 M 月"),
-            Pane.Info => "窗口预览",
-            _ => "Cove"
-        };
-        Text(g, title, 23, 35, 20, Ink, true);
+            g.DrawImage(icons[Interaction.SettingsIndex], new RectangleF(22, 18, 32, 32));
+            Text(g, "桌面设置", 62, 34, 19, Ink, true);
+            using var divider = new Pen(Color.FromArgb(34, Ink), 1);
+            g.DrawLine(divider, 22, 101, 340, 101);
+            void Tab(float cx, string label, Pane page, Command cmd)
+            {
+                bool active = page == pane;
+                Text(g, label, cx, 80, 15, active ? Blue : Muted, active, StringAlignment.Center);
+                if (active) Glass.Fill(g, new(cx - 22, 98, 44, 3), 1.5f, Blue);
+                buttons.Add((new RectangleF(cx - 79, 60, 158, 42), cmd));
+            }
+            Tab(101.5f, "外观", Pane.Appearance, Command.Appearance);
+            Tab(260.5f, "壁纸", Pane.Wallpaper, Command.Wallpaper);
+        }
+        else
+        {
+            string title = pane switch
+            {
+                Pane.Apps => "启动台",
+                Pane.Calendar => DateTime.Today.ToString("yyyy 年 M 月"),
+                Pane.Info => "窗口预览",
+                _ => "Cove"
+            };
+            Text(g, title, 23, 35, 20, Ink, true);
+        }
         Glass.Fill(g, new(w - 51, 20, 29, 29), 15, Color.FromArgb(125, 255, 255, 255));
         using var cross = new Pen(Muted, 1.7f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
         g.DrawLine(cross, w - 41, 30, w - 32, 39);
@@ -138,25 +208,25 @@ internal sealed partial class Scene
         switch (builtPane)
         {
             case Pane.Appearance:
-                Text(g, "玻璃材质", 24, 82, 14, Muted, true);
-                Segment(101, ["通透", "磨砂", "纯色"], (int)State.Material, Command.Clear);
-                Text(g, "图标间距与大小", 24, 173, 14, Muted, true);
-                Segment(192, ["紧凑", "标准", "舒展"], State.SizeMode, Command.Small);
-                Toggle(267, "悬停放大", State.Zoom, Command.Zoom);
-                Toggle(313, "过渡动画", State.Animate, Command.Animate);
-                Toggle(359, "显示顶部菜单栏", State.MenuBar, Command.MenuBar);
+                Text(g, "玻璃材质", 24, 124, 14, Muted, true);
+                Segment(139, ["通透", "磨砂", "纯色"], (int)State.Material, Command.Clear);
+                Text(g, "图标间距与大小", 24, 198, 14, Muted, true);
+                Segment(213, ["紧凑", "标准", "舒展"], State.SizeMode, Command.Small);
+                Toggle(281, "悬停放大", State.Zoom, Command.Zoom);
+                Toggle(323, "过渡动画", State.Animate, Command.Animate);
+                Toggle(365, "显示顶部状态栏", State.MenuBar, Command.MenuBar);
                 break;
             case Pane.Wallpaper:
                 var save = g.Save();
-                using (var cut = Glass.Round(new(22, 68, 318, 152), 17)) g.SetClip(cut);
-                float fill = Math.Max(318f / Wall.Width, 152f / Wall.Height);
+                using (var cut = Glass.Round(new(22, 119, 318, 136), 16)) g.SetClip(cut);
+                float fill = Math.Max(318f / Wall.Width, 136f / Wall.Height);
                 float iw = Wall.Width * fill, ih = Wall.Height * fill;
-                g.DrawImage(Wall, new RectangleF(w / 2 - iw / 2, 144 - ih / 2, iw, ih));
+                g.DrawImage(Wall, new RectangleF(w / 2 - iw / 2, 187 - ih / 2, iw, ih));
                 g.Restore(save);
-                Text(g, Fallback ? "无法读取图片，暂用纯色" : FollowsSystem ? "跟随系统壁纸  ·  选图仅用于预览" : "本地图片  ·  仅用于本次预览", 24, 245, 13.5f, Muted);
-                Button(new(22, 271, 154, 42), "选择图片…", Command.Open, true);
-                Button(new(186, 271, 154, 42), "跟随系统壁纸", Command.Follow);
-                Button(new(22, 325, 318, 40), "Windows 背景设置   ↗", Command.Personalize);
+                Text(g, Fallback ? "无法读取图片，暂用纯色" : FollowsSystem ? "跟随系统壁纸  ·  选图仅用于预览" : "本地图片  ·  仅用于本次预览", 24, 275, 13.5f, Muted);
+                Button(new(22, 294, 154, 40), "选择图片…", Command.Open, true);
+                Button(new(186, 294, 154, 40), "跟随系统壁纸", Command.Follow);
+                Button(new(22, 344, 318, 38), "Windows 背景设置   ↗", Command.Personalize);
                 break;
             case Pane.Apps:
                 for (int i = 1; i <= 8; i++)
@@ -190,10 +260,10 @@ internal sealed partial class Scene
             case Pane.About:
                 Text(g, "Windows 11 桌面预览   /   " + Application.ProductVersion.Split('+')[0], 24, 78, 14, Muted);
                 Text(g, "这扇窗口内的改动只在本次预览中生效。", 24, 114, 14, Ink);
-                Text(g, "F2      调整程序坞外观", 24, 156, 14, Ink);
+                Text(g, "F2      打开桌面设置", 24, 156, 14, Ink);
                 Text(g, "Ctrl + O      选择壁纸", 24, 189, 14, Ink);
                 Text(g, "Esc     收起面板或退出", 24, 222, 14, Ink);
-                Button(new(22, 251, 318, 38), "调整外观", Command.Appearance, true);
+                Button(new(22, 251, 318, 38), "打开桌面设置", Command.Settings, true);
                 break;
         }
         buttons.Add((new(w - 55, 16, 38, 38), Command.Close));
@@ -202,22 +272,22 @@ internal sealed partial class Scene
     private void DrawPanel(Graphics g)
     {
         float t = State.Reveal.Value;
-        var target = panelArea;
+        var origin = new Point(panelArea.X - Padding, panelArea.Y - Padding);
         if (t < 1)
         {
-            float cx = State.Selected >= 0 ? State.Center(State.Selected) * Scale : panelArea.X + panelArea.Width / 2;
-            float edge = State.DockY * Scale;
-            float grow = .12f + .88f * t;
-            target = Rectangle.Round(new RectangleF(cx + (target.X - cx) * grow, edge + (target.Y - edge) * grow,
-                target.Width * grow, target.Height * grow));
+            // Keep the text and the cached shadow at native resolution throughout.
+            using var opacity = new ImageAttributes();
+            opacity.SetColorMatrix(new ColorMatrix { Matrix33 = t });
+            origin.Y += (int)MathF.Round(Lift * Scale * (1 - t));
+            var bitmap = panel!;
+            g.DrawImage(bitmap, new Rectangle(origin, bitmap.Size), 0, 0, bitmap.Width, bitmap.Height,
+                GraphicsUnit.Pixel, opacity);
         }
-        Glass.Shadow(g, target, 30 * Scale, Scale);
-        if (t < 1) g.DrawImage(panel!, target);
-        else g.DrawImageUnscaled(panel!, target.Location);
+        else g.DrawImageUnscaled(panel!, origin);
         if (keyboard >= 0 && t == 1)
         {
             var area = Physical(buttons[keyboard].rect);
-            area.Offset(target.Location);
+            area.Offset(panelArea.Location);
             using var stroke = new Pen(Blue, Scale * 2);
             using var outline = Glass.Round(area, 10 * Scale);
             g.DrawPath(stroke, outline);

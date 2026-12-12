@@ -16,6 +16,15 @@ internal sealed partial class PreviewWindow
     private Bitmap? canvas;
     private Graphics? surface;
     private readonly List<double> intervals = [];
+    private readonly List<double> openings = [], costs = [];
+    private Timer? toggleTimer;
+    private long openedAt;
+    private static double? P95(List<double> samples)
+    {
+        if (samples.Count == 0) return null;
+        var sorted = samples.Order().ToArray();
+        return sorted[(int)Math.Ceiling(.95 * sorted.Length) - 1];
+    }
     private long previousTick;
     protected override bool ShowWithoutActivation => probe != null;
 
@@ -29,10 +38,9 @@ internal sealed partial class PreviewWindow
         probeTimer.Tick += (_, _) =>
         {
             probeTimer.Stop();
+            toggleTimer?.Stop();
             sweep = false;
             elapsed.Stop();
-            intervals.Sort();
-            double? p95 = intervals.Count == 0 ? null : intervals[(int)Math.Ceiling(.95 * intervals.Count) - 1];
             File.WriteAllText(report, JsonSerializer.Serialize(new
             {
                 Mode = probe,
@@ -44,7 +52,13 @@ internal sealed partial class PreviewWindow
                 scene.Frames,
                 driver.Ticks,
                 driver.IdleEcoAccepted,
-                FrameIntervalP95Ms = p95,
+                FrameIntervalP95Ms = P95(intervals),
+                OpenCount = openings.Count,
+                FirstOpenMs = openings.Count > 0 ? openings[0] : (double?)null,
+                OpenP95Ms = P95(openings),
+                DrawP95Ms = P95(costs),
+                LongIntervals = intervals.Count(ms => ms > 16.67),
+                Intervals = intervals.Count,
                 AnimationHz = driver.Ticks / elapsed.Elapsed.TotalSeconds
             }));
             Close();
@@ -62,6 +76,28 @@ internal sealed partial class PreviewWindow
         sweep = probe == "sweep";
         elapsed.Start();
         probeTimer!.Start();
+        if (probe == "popup")
+        {
+            toggleTimer = new Timer { Interval = 430 };
+            toggleTimer.Tick += (_, _) =>
+            {
+                previousTick = 0;
+                openedAt = scene.HasPanel ? 0 : Stopwatch.GetTimestamp();
+                scene.Act(Command.Icons + 7);
+            };
+            toggleTimer.Start();
+        }
+    }
+
+    private void RecordPopupFrame(long start)
+    {
+        long end = Stopwatch.GetTimestamp();
+        if (previousTick != 0) intervals.Add(Stopwatch.GetElapsedTime(previousTick, start).TotalMilliseconds);
+        previousTick = start;
+        costs.Add(Stopwatch.GetElapsedTime(start, end).TotalMilliseconds);
+        if (openedAt == 0) return;
+        openings.Add(Stopwatch.GetElapsedTime(openedAt, end).TotalMilliseconds);
+        openedAt = 0;
     }
 
     private void Sweep()

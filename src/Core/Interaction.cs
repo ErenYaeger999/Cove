@@ -27,17 +27,49 @@ internal sealed class Spring(float initial = 0)
     }
 }
 
+// A short bounded translation and fade. Reversing mid-flight starts at the
+// current position; the duration scales with the remaining distance.
+internal sealed class PanelMotion
+{
+    private float from, elapsed, duration, target;
+    public float Value { get; private set; }
+    public float Target
+    {
+        get => target;
+        set
+        {
+            if (target == value) return;
+            target = value;
+            from = Value;
+            elapsed = 0;
+            duration = (value > from ? .195f : .145f) * MathF.Sqrt(Math.Abs(value - from));
+        }
+    }
+    public bool Moving => Value != Target;
+    public void Snap() => Value = Target;
+    public void Advance(float dt)
+    {
+        if (!Moving) return;
+        elapsed += dt;
+        if (elapsed >= duration) { Snap(); return; }
+        float u = 1 - elapsed / duration;
+        Value = Target + (from - Target) * u * u * u;
+    }
+}
+
+internal enum Finish { Clear, Frost, Solid }
 internal enum Pane { None, About, Appearance, Wallpaper, Apps, Calendar, Info }
 internal enum Command
 {
-    None, Close, About, Appearance, Wallpaper, Open, Follow, Personalize,
+    None, Close, About, Settings, Appearance, Wallpaper, Open, Follow, Personalize,
     Clear, Frost, Solid, Small, Medium, Large, Zoom, Animate, MenuBar, Icons = 100
 }
 
 internal sealed class Interaction
 {
     public static readonly string[] Labels =
-        ["开始", "文件", "浏览器", "照片", "音乐", "终端", "日历", "外观", "回收站"];
+        ["启动台", "文件", "浏览器", "照片", "音乐", "终端", "日历", "设置", "回收站"];
+    public const int SettingsIndex = 7;
     public float Width { get; private set; }
     public float Height { get; private set; }
     public Finish Material = Finish.Clear;
@@ -47,7 +79,7 @@ internal sealed class Interaction
     public int Hover { get; private set; } = -1;
     public int Selected { get; private set; } = -1;
     public Pane Panel { get; private set; }
-    public readonly Spring Reveal = new();
+    public readonly PanelMotion Reveal = new();
     public readonly Spring Strength = new();
     public readonly Spring Focus = new();
     public bool Moving => Strength.Moving || Focus.Moving || Reveal.Moving;
@@ -130,7 +162,7 @@ internal sealed class Interaction
         {
             Strength.Advance(dt, Strength.Target == 1 ? 40 : 30);
             Focus.Advance(dt, 58, .04f);
-            Reveal.Advance(dt, 31);
+            Reveal.Advance(dt);
         }
         else
         {

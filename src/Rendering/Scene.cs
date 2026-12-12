@@ -12,7 +12,7 @@ internal sealed partial class Scene : IDisposable
     internal bool FollowsSystem { get; private set; } = true;
     internal bool Fallback { get; private set; }
     private readonly Bitmap[] icons = Enumerable.Range(0, 9).Select(i => Artwork.Make(i, 160)).ToArray();
-    private Bitmap? plate, panel;
+    private Bitmap? plate, panel, settingsGlass;
     private Pane builtPane;
     private Rectangle panelArea;
     private readonly List<(RectangleF rect, Command action)> buttons = [];
@@ -25,7 +25,7 @@ internal sealed partial class Scene : IDisposable
         iconDate = DateTime.Today;
         icons[6].Dispose();
         icons[6] = Artwork.Make(6, 160);
-        if (State.Panel is Pane.Calendar or Pane.Apps) ResetPanel();
+        if (builtPane is Pane.Calendar or Pane.Apps) ResetPanel();
         return true;
     }
     private bool darkLeft, darkRight;
@@ -45,8 +45,10 @@ internal sealed partial class Scene : IDisposable
         Scale = MathF.Min(dpi, Math.Min(bitmap.Width / 808f, bitmap.Height / 608f));
         State.Layout(bitmap.Width / Scale, bitmap.Height / Scale);
         InvalidateMaterial();
-        darkLeft = Sample(0, Math.Min(Wall.Width, (int)(320 * Scale)));
+        darkLeft = Sample(0, Math.Min(Wall.Width, (int)(104 * Scale)));
         darkRight = Sample(Wall.Width - (int)(324 * Scale), Wall.Width);
+        if (HasPanel) PreparePanel(State.Panel, State.Selected);
+        else PreparePanel(settingsPage, Interaction.SettingsIndex);
     }
 
     // Each text group picks its own polarity. The scrim is continuous between them.
@@ -67,6 +69,8 @@ internal sealed partial class Scene : IDisposable
     {
         plate?.Dispose();
         plate = null;
+        settingsGlass?.Dispose();
+        settingsGlass = null;
         ResetPanel();
     }
 
@@ -119,9 +123,6 @@ internal sealed partial class Scene : IDisposable
         g.Restore(save);
     }
 
-    private static readonly (int x, int w, string name, Command action)[] menu =
-        [(12,92,"Cove",Command.About),(106,58,"外观",Command.Appearance),
-         (164,58,"壁纸",Command.Wallpaper),(222,76,"启动台",Command.Icons)];
     private void Header(Graphics g)
     {
         float w = State.Width;
@@ -131,16 +132,7 @@ internal sealed partial class Scene : IDisposable
         g.FillRectangle(tint, 0, 0, w, 35);
         Color left = darkLeft ? Ink : Color.White, right = darkRight ? Ink : Color.White;
         Logo(g, 19, 7, 21, left);
-        foreach (var (x, span, title, action) in menu)
-        {
-            if (HasPanel && ((action == Command.Appearance && State.Panel == Pane.Appearance) ||
-                (action == Command.Wallpaper && State.Panel == Pane.Wallpaper) ||
-                (action == Command.About && State.Panel == Pane.About) ||
-                (action == Command.Icons && State.Panel == Pane.Apps)))
-                Glass.Fill(g, new(x + 3, 4, span - 6, 27), 7, Color.FromArgb(36, left));
-            if (title == "Cove") Text(g, title, 45, 17, 15, left, true);
-            else Text(g, title, x + span / 2, 17, 13.6f, left, false, StringAlignment.Center);
-        }
+        Text(g, "Cove", 45, 17, 15, left, true);
         var stamp = DateTime.Now;
         Text(g, stamp.ToString("M月d日  ddd   HH:mm", System.Globalization.CultureInfo.GetCultureInfo("zh-CN")), w - 17, 17, 13.5f, right, false, StringAlignment.Far);
         using var lines = new Pen(right, 1.65f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
@@ -225,12 +217,11 @@ internal sealed partial class Scene : IDisposable
             Header(g);
             g.Restore(header);
         }
-        if (HasPanel && State.Reveal.Value > 0)
+        if (HasPanel && State.Reveal.Value > 0 && dirty.IntersectsWith(PanelDirty))
         {
-            if (builtPane != State.Panel || panel == null) BuildPanel();
+            PreparePanel(State.Panel, State.Selected);
             DrawPanel(g);
         }
-        else if (!HasPanel && panel != null) ResetPanel();
 
         if (dirty.IntersectsWith(DockDirty))
         {
