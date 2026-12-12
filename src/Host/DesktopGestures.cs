@@ -55,7 +55,7 @@ internal sealed partial class DesktopSession
         foreach (var screen in lastLayout)
         {
             if (!screen.Display.Contains(point)) continue;
-            if (!ShellGestures.ToggleDesktop()) Warning("Windows 暂时无法切换桌面显示。");
+            if (ShellGestures.ToggleDesktop() == false) Warning("Windows 暂时无法切换桌面显示。");
             break;
         }
     }
@@ -87,7 +87,7 @@ internal sealed partial class DesktopSession
             bool blocked = initial || GesturesBlocked() || ShellGestures.Busy;
             if (!corner.Sample(point, target, now, blocked)) return;
             if (DesktopVisibility.BlocksCorner(screen.Display)) return;
-            if (!ShellGestures.TaskView()) Warning("Windows 暂时无法打开任务视图。");
+            if (ShellGestures.TaskView() == false) Warning("Windows 暂时无法打开任务视图。");
             return;
         }
         corner.Sample(point, default, now, false);
@@ -96,5 +96,9 @@ internal sealed partial class DesktopSession
 
 internal sealed partial class PreviewWindow
 {
-    internal bool BlocksGestures => stopping || !Ready || inDialog || scene.HasPanel || Capture || DockInteractionActive;
+    // Allow trying a gesture immediately after turning it on. Other panels
+    // still consume a click outside to dismiss without hiding applications.
+    internal static bool BlocksGesturePanel(Pane pane) => pane is not (Pane.None or Pane.Gestures);
+    internal bool BlocksGestures => stopping || !Ready || inDialog || BlocksGesturePanel(scene.State.Panel) ||
+        Capture || DockInteractionActive;
 }

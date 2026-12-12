@@ -11,7 +11,7 @@ internal sealed class HotCorner
 
     internal static Rectangle TopRight(Rectangle screen, uint dpi)
     {
-        int pixels = Math.Max(4, (int)Math.Round(4 * dpi / 96d));
+        int pixels = Math.Max(8, (int)Math.Round(8 * dpi / 96d));
         return new Rectangle(screen.Right - pixels, screen.Top, pixels, pixels);
     }
 
@@ -26,7 +26,7 @@ internal sealed class HotCorner
     // moves well clear of it. Briefly leaving before the dwell cancels it.
     internal bool Sample(Point point, Rectangle target, long now, bool blocked)
     {
-        if (latched && Rectangle.Inflate(corner, corner.Width * 3, corner.Height * 3).Contains(point))
+        if (latched && Rectangle.Inflate(corner, corner.Width, corner.Height).Contains(point))
             return false;
         if (target.IsEmpty || !target.Contains(point))
         {

@@ -29,7 +29,9 @@
 从 `0.5.0-preview.1` 起，打开 **Dock 设置 → 手势** 即可分别开启下面两项。两项默认关闭，只在独立桌面模式、显示 Cove 的屏幕上响应。上方的公开安装包尚未包含这两项功能。
 
 - **点击空白处显示桌面**　单击桌面空白处，由 Windows 收起当前虚拟桌面上各屏幕的窗口。再次单击可还原。点击图标、拖动框选、按住修饰键或关闭 Cove 菜单时不会触发。若第三方桌面接管了点击，Cove 可能无法识别空白处。
-- **右上角打开任务视图**　将鼠标移到当前屏幕的右上角并停留约 0.3 秒，进入 Windows 任务视图。点击窗口切换，按 Esc 退出。指针离开角落后可再次触发。全屏、拖动和打开 Cove 面板期间暂停。
+- **右上角打开任务视图**　将鼠标移到当前屏幕的右上角并停留约 0.3 秒，进入 Windows 任务视图。点击窗口切换，按 Esc 退出。指针离开角落后可再次触发。全屏、拖动和打开其他 Cove 面板期间暂停。
+
+可以在「手势」页直接试用。Cove 分别发送系统快捷键 Win + D 和 Win + Tab。若系统策略禁用了这些快捷键，或当前程序以更高权限运行，手势可能无效。
 
 ## 常用操作
 
@@ -119,7 +121,7 @@ pwsh -NoProfile -File .\build.ps1 -Installer
 | [Atrium Desktop v3.2.0](https://github.com/wynter-yaxley/atrium-desktop/releases/tag/v3.2.0) | 首要视觉参考。连续圆角、局部折射、相邻图标共用变形边界与弹簧跟随 | [玻璃](https://github.com/wynter-yaxley/atrium-desktop/blob/v3.2.0/native/core/render/shaders/glass.hlsl#L198-L307) · [悬停](https://github.com/wynter-yaxley/atrium-desktop/blob/v3.2.0/native/core/render/hover_wave.cpp#L18-L63) · [本地研究](docs/atrium.md) |
 | [MiniDock v2.9.3](https://github.com/wang01116/MiniDock/releases/tag/v2.9.3) | 次要轻量化参考。控制常驻职责，稳定时结束高频工作 | [仓库计时器示例](https://github.com/wang01116/MiniDock/blob/v2.9.3/MiniDock-source/minidock.c#L4296-L4316) · [版本差异与研究](docs/minidock.md) |
 
-手势参考 Apple 的[点按墙纸显示桌面](https://support.apple.com/zh-cn/guide/mac-pro/apd2345fc25d/2025/mac/26)、[触发角设置](https://support.apple.com/zh-sg/guide/mac-help/mchlp1119/mac)和 [WinXCorners](https://github.com/vhanla/winxcorners)。Windows 实现参考 [Raw Input 注册](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices)、[MSAA 命中检测](https://learn.microsoft.com/en-us/windows/win32/api/oleacc/nf-oleacc-accessibleobjectfrompoint)、[ToggleDesktop](https://learn.microsoft.com/en-us/windows/win32/shell/shell-toggledesktop) 与 [Windows 11 任务视图的 Shell 入口](https://stackoverflow.com/questions/31721140/activate-task-view-programmatically-windows-10/79662244)。
+手势参考 Apple 的[点按墙纸显示桌面](https://support.apple.com/zh-cn/guide/mac-pro/apd2345fc25d/2025/mac/26)、[触发角设置](https://support.apple.com/zh-sg/guide/mac-help/mchlp1119/mac)和 [WinXCorners](https://github.com/vhanla/winxcorners)。Windows 实现参考 [Raw Input 注册](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices)、[MSAA 命中检测](https://learn.microsoft.com/en-us/windows/win32/api/oleacc/nf-oleacc-accessibleobjectfrompoint)、[SendInput](https://learn.microsoft.com/zh-cn/windows/win32/api/winuser/nf-winuser-sendinput) 与 [Windows 系统快捷键](https://support.microsoft.com/zh-cn/windows/hardware/input-devices/windows-keyboard-tips-and-tricks)。
 
 交互参考 [macOS Dock 的应用菜单](https://support.apple.com/en-mt/guide/mac-help/mh35859/mac)、[Windows 快速设置与任务栏](https://support.microsoft.com/en-us/windows/experience/personalization/customize-the-taskbar-in-windows)和 [Windows 任务栏键盘操作](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows)。应用分组、图标和事件实现参考 [AppUserModelID](https://learn.microsoft.com/en-us/windows/win32/shell/appids)、[IShellItemImageFactory](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ishellitemimagefactory-getimage) 和 [SetWinEventHook](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwineventhook)。
 

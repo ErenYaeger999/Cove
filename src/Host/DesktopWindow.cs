@@ -273,7 +273,7 @@ internal sealed partial class PreviewWindow
         }
         if (IsDesktop && !stopping && Ready && scene.HasPanel && !inDialog && !DockInteractionActive && !Capture)
         {
-            session?.DismissingPanel();
+            if (BlocksGesturePanel(scene.State.Panel)) session?.DismissingPanel();
             Run(Command.Close);
         }
     }

@@ -1,6 +1,6 @@
 # Cove 架构与设计决策
 
-当前基线为 [`0.5.0-preview.1`](../Directory.Build.props)，面向 Windows 11 x64。独立桌面模式将程序坞和顶栏绘制到每个目标显示器的透明窗口，窗口预览模式保留带壁纸的普通窗口。两种模式共用应用分组、系统状态、交互与玻璃轮廓。Windows 仍管理原任务栏和固定项。
+当前基线为 [`0.5.0-preview.2`](../Directory.Build.props)，面向 Windows 11 x64。独立桌面模式将程序坞和顶栏绘制到每个目标显示器的透明窗口，窗口预览模式保留带壁纸的普通窗口。两种模式共用应用分组、系统状态、交互与玻璃轮廓。Windows 仍管理原任务栏和固定项。
 
 ## 安装和启动
 
@@ -172,8 +172,10 @@ Windows Forms 提供窗口和消息泵，WPF 的图像接口负责调用 WIC，�
 [DesktopGestures](../src/Host/DesktopGestures.cs) 统一管理会话中的鼠标监听和触发角计时。两个选项独立存储在 `desktop.json`，旧配置缺省为关闭。切换为窗口预览或退出时注销监听并停止计时。显示器变化时清空停留状态，使用新的物理屏幕边界和 DPI。
 
 - [DesktopClick](../src/Platform/DesktopClick.cs) 在消息窗口注册 Raw Input，不拦截原始点击。先验证 Explorer 桌面层级，排除拖动、组合键、双击中的第二次点击与面板消失期间的点击。后台用 MSAA 检查图标和文字，最多一个待处理查询。遇到新输入、焦点切换或查询超过 750 毫秒时丢弃结果。桌面图标整体隐藏时要求命中 Explorer 的桌面容器且图标列表确实不可见。
-- [HotCorner](../src/Core/HotCorner.cs) 使用每个目标显示器右上角 4 × 4 DIP 的区域。开启时所有显示器共享一个 70 毫秒计时器，连续停留至少 300 毫秒后检查目标屏幕的全屏窗口。移出周围约 16 DIP 后才能再次触发。启动、解锁、拖动或打开面板时进入角落不会在原地触发。
-- [ShellGestures](../src/Platform/ShellGestures.cs) 按需调用 Explorer 的 `ToggleDesktop` 和 `WindowSwitcher`。Windows 负责收起、还原和预览，Cove 不改写其他程序的窗口坐标，也不模拟键盘输入。任务视图的具体布局与效果由系统版本决定。
+- [HotCorner](../src/Core/HotCorner.cs) 使用每个目标显示器右上角 8 × 8 DIP 的区域。开启时所有显示器共享一个 70 毫秒计时器，连续停留至少 300 毫秒后检查目标屏幕的全屏窗口。移出周围约 16 DIP 后才能再次触发。启动、解锁或拖动时进入角落不会在原地触发。「手势」页允许直接试用，其他面板仍会阻止手势。
+- [ShellGestures](../src/Platform/ShellGestures.cs) 通过 `SendInput` 成批发送 Win + D 或 Win + Tab，跳过用户正在按住修饰键或目标键的情况。若系统仅接收部分输入，只补发必要的抬键事件。实测接管托盘时，`Shell.Application` 的 `ToggleDesktop` 和 `WindowSwitcher` 可能正常返回却没有实际效果。避免混用两条路径，防止重复触发。
+
+手势回归验收时，保留隐藏 Windows 任务栏和显示原任务栏两种配置，分别检查单击空白处后窗口确实收起、再次单击恢复。逐屏检查指针停留后是否显示系统窗口预览并可按 Esc 退出。离线自检只验证输入序列和判断逻辑，不操作用户的窗口。
 
 ## 设置与面板缓存
 
