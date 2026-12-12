@@ -1,0 +1,143 @@
+namespace Cove;
+
+// Positions and velocities use DIPs and seconds. This is an analytic critically
+// damped spring. Retargeting doesn't reset velocity; a settled channel stops.
+internal sealed class Spring(float initial = 0)
+{
+    public float Value { get; private set; } = initial;
+    public float Target { get; set; } = initial;
+    private float velocity;
+    public bool Moving => Value != Target || velocity != 0;
+
+    public void Snap()
+    {
+        Value = Target;
+        velocity = 0;
+    }
+
+    public void Advance(float dt, float speed, float tolerance = .001f)
+    {
+        if (!Moving) return;
+        float delta = Value - Target;
+        float temp = (velocity + speed * delta) * dt;
+        float rest = MathF.Exp(-speed * dt);
+        Value = Target + (delta + temp) * rest;
+        velocity = (velocity - speed * temp) * rest;
+        if (Math.Abs(Value - Target) < tolerance && Math.Abs(velocity) < tolerance * speed) Snap();
+    }
+}
+
+internal enum Pane { None, About, Appearance, Wallpaper, Apps, Calendar, Info }
+internal enum Command
+{
+    None, Close, About, Appearance, Wallpaper, Open, Follow, Personalize,
+    Clear, Frost, Solid, Small, Medium, Large, Zoom, Animate, MenuBar, Icons = 100
+}
+
+internal sealed class Interaction
+{
+    public static readonly string[] Labels =
+        ["开始", "文件", "浏览器", "照片", "音乐", "终端", "日历", "外观", "回收站"];
+    public float Width { get; private set; }
+    public float Height { get; private set; }
+    public Finish Material = Finish.Clear;
+    public int SizeMode = 1;
+    public bool Zoom = true, Animate = true, MenuBar = true;
+    public float Density => SizeMode switch { 0 => .87f, 2 => 1.13f, _ => 1f };
+    public int Hover { get; private set; } = -1;
+    public int Selected { get; private set; } = -1;
+    public Pane Panel { get; private set; }
+    public readonly Spring Reveal = new();
+    public readonly Spring Strength = new();
+    public readonly Spring Focus = new();
+    public bool Moving => Strength.Moving || Focus.Moving || Reveal.Moving;
+    public float Pitch => 64 * Density;
+    public float DockY => Height - 19 - 38 * Density;
+    public RectangleF Dock => new(Width / 2 - 316 * Density, DockY - 38 * Density, 632 * Density, 76 * Density);
+    public float Center(int i) => Width / 2 + ((i - 4) * 64 + (i == 0 ? -14 : i == 8 ? 14 : 0)) * Density;
+
+    public void Layout(float width, float height)
+    {
+        Width = width;
+        Height = height;
+        Leave();
+        Strength.Snap();
+        Reveal.Snap();
+        Advance(0);
+    }
+
+    public int IndexAt(float x, float y)
+    {
+        var area = Dock;
+        if (Hover != -1) area.Y -= 20 * Density;
+        if (y < area.Top || y > Dock.Bottom || x < area.Left || x > area.Right) return -1;
+        for (int i = 0; i < Labels.Length; i++)
+            if (MathF.Abs(x - Center(i)) <= Pitch / 2) return i;
+        return -1;
+    }
+
+    public void PointTo(int index, float x)
+    {
+        if (index < 0) { Leave(); return; }
+        Hover = index;
+        Focus.Target = Zoom ? Math.Clamp(x, Center(0), Center(8)) : Center(index);
+        if (Strength.Value < .01f || !Zoom) Focus.Snap();
+        Strength.Target = Zoom ? 1 : 0;
+    }
+
+    public void Leave()
+    {
+        Hover = -1;
+        Strength.Target = 0;
+        Focus.Target = Focus.Value;
+        Focus.Snap();
+    }
+
+    // Stretch a single continuous axis; both adjacent tiles share one edge.
+    // Hit testing stays on the input grid, independent of the changing scale.
+    private float Warp(float x)
+    {
+        float d = x - Focus.Value;
+        return x + .40f * Strength.Value * d * MathF.Exp(-.5f * d * d / (Pitch * Pitch));
+    }
+    public RectangleF Tile(int index)
+    {
+        float x = Center(index);
+        float l = Warp(x - Pitch / 2), r = Warp(x + Pitch / 2);
+        float factor = Math.Max(.91f, (r - l) / Pitch);
+        float side = 49 * Density * factor;
+        return new((r + l - side) / 2, DockY - 1.2f * Density - side / 2 - 46 * Density * Math.Max(0, factor - 1), side, side);
+    }
+
+    public void Show(Pane pane, int index = -1)
+    {
+        if (pane == Pane.None || (Panel == pane && Selected == index && Reveal.Target == 1))
+        {
+            Reveal.Target = 0;
+        }
+        else
+        {
+            Panel = pane;
+            Selected = index;
+            Reveal.Target = 1;
+        }
+        if (!Animate) Advance(0);
+    }
+
+    public void Advance(float dt)
+    {
+        if (Animate)
+        {
+            Strength.Advance(dt, Strength.Target == 1 ? 40 : 30);
+            Focus.Advance(dt, 58, .04f);
+            Reveal.Advance(dt, 31);
+        }
+        else
+        {
+            Strength.Snap();
+            Focus.Snap();
+            Reveal.Snap();
+        }
+        if (!Reveal.Moving && Reveal.Value == 0) { Panel = Pane.None; Selected = -1; }
+    }
+}

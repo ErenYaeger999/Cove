@@ -1,0 +1,76 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+using Timer = System.Windows.Forms.Timer;
+
+namespace Cove;
+
+// An opt-in measurement runs the normal message pump and paint path, with a
+// non-activating window outside the virtual desktop. No synthesized OS input.
+internal sealed partial class PreviewWindow
+{
+    private readonly string? probe;
+    private readonly Timer? probeTimer;
+    private readonly Stopwatch elapsed = new();
+    private bool sweep;
+    private Bitmap? canvas;
+    private Graphics? surface;
+    private readonly List<double> intervals = [];
+    private long previousTick;
+    protected override bool ShowWithoutActivation => probe != null;
+
+    internal PreviewWindow(string mode, int seconds, string report) : this()
+    {
+        probe = mode;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        Location = new Point(SystemInformation.VirtualScreen.Left - 2200, SystemInformation.VirtualScreen.Top - 1600);
+        probeTimer = new Timer { Interval = seconds * 1000 };
+        probeTimer.Tick += (_, _) =>
+        {
+            probeTimer.Stop();
+            sweep = false;
+            elapsed.Stop();
+            intervals.Sort();
+            double? p95 = intervals.Count == 0 ? null : intervals[(int)Math.Ceiling(.95 * intervals.Count) - 1];
+            File.WriteAllText(report, JsonSerializer.Serialize(new
+            {
+                Mode = probe,
+                Seconds = elapsed.Elapsed.TotalSeconds,
+                Width = scene.Wall.Width,
+                Height = scene.Wall.Height,
+                scene.Scale,
+                scene.Fallback,
+                scene.Frames,
+                driver.Ticks,
+                driver.IdleEcoAccepted,
+                FrameIntervalP95Ms = p95,
+                AnimationHz = driver.Ticks / elapsed.Elapsed.TotalSeconds
+            }));
+            Close();
+        };
+    }
+
+    private void BeginProbe()
+    {
+        if (probe == null) return;
+        // Windows can discard WM_PAINT for a fully occluded HWND. Always
+        // rasterize to a backing surface so a frame count represents work.
+        canvas = new Bitmap(ClientSize.Width, ClientSize.Height, Glass.Argb);
+        surface = Graphics.FromImage(canvas);
+        scene.Paint(surface, ClientRectangle);
+        sweep = probe == "sweep";
+        elapsed.Start();
+        probeTimer!.Start();
+    }
+
+    private void Sweep()
+    {
+        var state = scene.State;
+        long now = Stopwatch.GetTimestamp();
+        if (previousTick != 0) intervals.Add(Stopwatch.GetElapsedTime(previousTick, now).TotalMilliseconds);
+        previousTick = now;
+        float x = state.Width / 2 + 270 * state.Density * (float)Math.Sin(elapsed.Elapsed.TotalSeconds * Math.PI);
+        state.PointTo(state.IndexAt(x, state.DockY), x);
+    }
+}

@@ -1,0 +1,27 @@
+param([switch]$Publish, [switch]$Test, [switch]$Render)
+$ErrorActionPreference = 'Stop'
+$localSdk = Join-Path $PSScriptRoot '.local/sdk.txt'
+$sdk = if ($env:COVE_DOTNET) { $env:COVE_DOTNET }
+       elseif (Test-Path -LiteralPath $localSdk) { (Get-Content -LiteralPath $localSdk -Raw).Trim() }
+       else { (Get-Command dotnet -ErrorAction Stop).Source }
+$env:DOTNET_ROOT = Split-Path $sdk -Parent
+$project = Join-Path $PSScriptRoot 'src/Cove.csproj'
+Push-Location $PSScriptRoot
+try {
+    & $sdk restore $project --locked-mode
+    if ($LASTEXITCODE) { throw 'Cove restore failed.' }
+    & $sdk build $project -c Release --no-restore
+    if ($LASTEXITCODE) { throw 'Cove build failed.' }
+    if ($Test) {
+        & $sdk 'src/bin/Release/net10.0-windows/win-x64/Cove.dll' --test
+        if ($LASTEXITCODE) { throw 'Cove verification failed.' }
+    }
+    if ($Publish) {
+        & $sdk publish $project -c Release --self-contained true -o '.local/app' -p:RestoreLockedMode=true
+        if ($LASTEXITCODE) { throw 'Cove publish failed.' }
+    }
+    if ($Render) {
+        & $sdk 'src/bin/Release/net10.0-windows/win-x64/Cove.dll' --render '.local/preview'
+        if ($LASTEXITCODE) { throw 'Cove snapshot failed.' }
+    }
+} finally { Pop-Location }
