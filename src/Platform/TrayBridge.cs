@@ -49,6 +49,7 @@ internal sealed class TrayBridge : IDisposable
     private readonly Thread thread;
     private volatile nint handle;
     private volatile bool stopping;
+    private static volatile bool routingAppBars;
     private int scheduled;
     private long lastRequest;
 
@@ -75,6 +76,35 @@ internal sealed class TrayBridge : IDisposable
         while ((h = FindWindowExW(0, h, TrayClass, null)) != 0)
             if (Owner(h) == explorer) return h;
         return 0;
+    }
+
+    // SHAppBarMessage targets the first Shell_TrayWnd. When that's our own
+    // process, forwarding WM_COPYDATA can report success with the original,
+    // unadjusted rectangle. Yield only our invisible proxy during negotiation.
+    // All AppBar transactions start on the desktop thread.
+    internal static AppBarRoute RouteAppBars() => RouteAppBars(static () => FindWindowExW(0, 0, TrayClass, null));
+
+    internal static AppBarRoute RouteAppBars(Func<nint> firstTray)
+    {
+        if (routingAppBars) return default;
+        nint first = firstTray();
+        if (first == 0 || Owner(first) != Environment.ProcessId) return default;
+        routingAppBars = true;
+        bool moved = SetWindowPos(first, 1, 0, 0, 0, 0, 0x213); // HWND_BOTTOM, no activation
+        return new AppBarRoute(first, !moved || firstTray() == first);
+    }
+
+    internal readonly struct AppBarRoute(nint proxy, bool failed) : IDisposable
+    {
+        internal bool Ready => !failed;
+
+        public void Dispose()
+        {
+            if (proxy == 0) return;
+            if (Owner(proxy) == Environment.ProcessId)
+                SetWindowPos(proxy, -1, 0, 0, 0, 0, 0x213);
+            routingAppBars = false;
+        }
     }
 
     private void Run()
@@ -104,7 +134,7 @@ internal sealed class TrayBridge : IDisposable
             int samples = 0, stable = 0;
             settle.Tick += (_, _) =>
             {
-                if (stopping) return;
+                if (stopping || routingAppBars) return;
                 samples++;
                 var shell = ExplorerTray();
                 if (FindWindowExW(0, 0, TrayClass, null) != handle)
@@ -141,7 +171,7 @@ internal sealed class TrayBridge : IDisposable
         var h = handle;
         var previous = Interlocked.Read(ref lastRequest);
         var now = Environment.TickCount64;
-        if (h == 0 || stopping || (previous != 0 && now - previous < 4000) ||
+        if (h == 0 || stopping || routingAppBars || (previous != 0 && now - previous < 4000) ||
             Interlocked.CompareExchange(ref lastRequest, now, previous) != previous) return false;
         SetWindowPos(h, -1, 0, 0, 0, 0, 0x13 | 0x4000);
         return SendNotifyMessageW(0xffff, created, 0, 0);
@@ -156,7 +186,7 @@ internal sealed class TrayBridge : IDisposable
             handle = 0;
             if (!stopping) Application.ExitThread();
         }
-        if (msg == created && created != 0 && !stopping)
+        if (msg == created && created != 0 && !stopping && !routingAppBars)
             SetWindowPos(h, -1, 0, 0, 0, 0, 0x13);
         if (msg == Copy && l != 0)
         {

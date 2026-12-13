@@ -33,7 +33,7 @@ internal sealed class EdgeReservations : IDisposable
     private readonly Action changed;
     private readonly Edge top, bottom;
     private readonly Timer timer = new();
-    private bool disposed, applying, restart;
+    private bool disposed, applying, restart, displayChanging;
     private int retries;
 
     internal EdgeReservations(Rectangle display, Action changed)
@@ -48,13 +48,28 @@ internal sealed class EdgeReservations : IDisposable
     internal Rectangle Top => top.Bounds;
     internal Rectangle Bottom => bottom.Bounds;
 
+    // A 120 ms position callback must not submit the old monitor's rectangle
+    // while the session is coalescing display changes (340 ms). Update runs
+    // on the surviving monitors once the new layout has been enumerated.
+    internal void DeferForDisplayChange()
+    {
+        timer.Stop();
+        displayChanging = true;
+    }
+
     // Heights and returned rectangles are physical pixels. Zero releases an edge.
     internal void Update(int topHeight, int bottomHeight)
     {
         if (disposed) return;
         int upper = Math.Clamp(topHeight, 0, display.Height);
         int lower = Math.Clamp(bottomHeight, 0, display.Height - upper);
-        if (top.Height == upper && bottom.Height == lower && !restart) return;
+        if (top.Height == upper && bottom.Height == lower && !restart && !displayChanging) return;
+        if (displayChanging)
+        {
+            displayChanging = false;
+            top.ForgetPosition();
+            bottom.ForgetPosition();
+        }
         top.Height = upper;
         bottom.Height = lower;
         retries = 0;
@@ -63,19 +78,25 @@ internal sealed class EdgeReservations : IDisposable
 
     private void Schedule(int delay = 120)
     {
-        if (disposed || timer.Enabled) return;
+        if (disposed || displayChanging || timer.Enabled) return;
         timer.Interval = delay;
         timer.Start();
     }
 
     private void Apply(bool notify)
     {
-        if (disposed || applying) return;
+        if (disposed || applying || displayChanging) return;
         timer.Stop();
         var before = (Top, Bottom);
         applying = true;
         try
         {
+            using var route = TrayBridge.RouteAppBars();
+            if (!route.Ready)
+            {
+                if (retries < 3) Schedule(300 * ++retries);
+                return;
+            }
             bool reset = restart;
             restart = false;
             if (reset || top.Height == 0) top.Release();
@@ -94,8 +115,11 @@ internal sealed class EdgeReservations : IDisposable
         if (disposed) return;
         disposed = true;
         timer.Dispose();
-        top.Release();
-        bottom.Release();
+        using (TrayBridge.RouteAppBars())
+        {
+            top.Release();
+            bottom.Release();
+        }
         if (top.Handle != 0) top.DestroyHandle();
         if (bottom.Handle != 0) bottom.DestroyHandle();
     }
@@ -107,6 +131,8 @@ internal sealed class EdgeReservations : IDisposable
         private Rectangle proposal;
         private bool registered;
         private nint registeredTray;
+
+        internal void ForgetPosition() => proposal = Rectangle.Empty;
 
         private AppBarData Request() => new()
         {
@@ -199,7 +225,8 @@ internal sealed class EdgeReservations : IDisposable
                 else if (registered && m.Msg == 0x0047) // WM_WINDOWPOSCHANGED
                 {
                     var data = Request();
-                    SHAppBarMessage(WindowPosChanged, ref data);
+                    using var route = owner.applying ? default : TrayBridge.RouteAppBars();
+                    if (route.Ready) SHAppBarMessage(WindowPosChanged, ref data);
                 }
             }
             base.WndProc(ref m);

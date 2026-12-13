@@ -150,6 +150,7 @@ internal static class DesktopChecks
         CheckGames();
         CheckDockGeometry();
         CheckEdges();
+        CheckAppBarRouting();
         CheckMaintenance();
         int elapsed = 0;
         Check(LoginReadiness.WaitForShell(() => elapsed >= 2000, ms => elapsed += ms) && elapsed == 2000,
@@ -285,8 +286,37 @@ internal static class DesktopChecks
         finally { stop.Cancel(); await listener; }
     }
 
+    [System.Runtime.InteropServices.DllImport("user32", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern nint FindWindowW(string? className, string title);
+
+    private static void CheckAppBarRouting()
+    {
+        // Exercise real Z-order with private hidden windows. Never register an
+        // AppBar or interfere with the user's notification area in --test.
+        string title = "Cove.Route." + Guid.NewGuid().ToString("N");
+        using var shell = new Form { Text = title, ShowInTaskbar = false };
+        using var proxy = new Form { Text = title, ShowInTaskbar = false, TopMost = true };
+        nint other = shell.Handle, first = proxy.Handle;
+        nint Resolve() => FindWindowW(null, title);
+        Check(Resolve() == first, "tray route fixture");
+        using (var route = TrayBridge.RouteAppBars(Resolve))
+        {
+            Check(route.Ready && Resolve() == other, "AppBar query returned to own proxy");
+            using (TrayBridge.RouteAppBars(Resolve)) Check(Resolve() == other, "nested AppBar route");
+            Check(Resolve() == other, "nested route restored proxy early");
+        }
+        Check(Resolve() == first && !proxy.Visible && !shell.Visible, "icon route not restored");
+        using (var blocked = TrayBridge.RouteAppBars(() => first))
+            Check(!blocked.Ready, "accepted an unchanged AppBar recipient");
+        Check(Resolve() == first, "failed route lost the proxy");
+    }
+
     private static void CheckEdges()
     {
+        var primary = new DesktopSession.DisplayTarget(new Rectangle(0, 0, 3040, 1904), 1);
+        var virtualScreen = primary with { Monitor = 2 };
+        Check(primary != virtualScreen && virtualScreen != (virtualScreen with { Bounds = new(-3040, 12, 3040, 1904) }),
+            "display replacement or movement reused old AppBars");
         var work = new Rectangle(-1920, 44, 1920, 900);
         var upper = new Rectangle(-1920, 0, 1920, 44);
         var lower = new Rectangle(-1920, 944, 1920, 96);

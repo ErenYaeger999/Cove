@@ -4,8 +4,9 @@ namespace Cove;
 
 internal sealed partial class DesktopSession
 {
-    private readonly Dictionary<Rectangle, EdgeReservations> edges = [];
-    private readonly record struct Viewport(Rectangle Display, Rectangle Area, uint Dpi);
+    internal readonly record struct DisplayTarget(Rectangle Bounds, nint Monitor);
+    private readonly Dictionary<DisplayTarget, EdgeReservations> edges = [];
+    private readonly record struct Viewport(Rectangle Display, Rectangle Area, uint Dpi, nint Monitor = 0);
     private Viewport[] lastLayout = [];
 
     [StructLayout(LayoutKind.Sequential)]
@@ -44,17 +45,19 @@ internal sealed partial class DesktopSession
         }
         var screens = options.AllScreens ? Screen.AllScreens.OrderByDescending(s => s.Primary).ToArray()
             : [Screen.PrimaryScreen!];
-        foreach (var key in edges.Keys.Where(rect => !screens.Any(s => s.Bounds == rect)).ToArray())
+        // A streaming display can inherit the former primary's origin and
+        // resolution. Its AppBar registrations belong to a different monitor.
+        var targets = screens.Select(s => new DisplayTarget(s.Bounds, MonitorFromPoint(s.Bounds.Location, 0))).ToArray();
+        foreach (var key in edges.Keys.Except(targets).ToArray())
         {
             edges[key].Dispose();
             edges.Remove(key);
         }
-        return screens.Select(screen =>
+        return targets.Select((target, index) =>
         {
-            var rect = screen.Bounds;
-            if (!edges.TryGetValue(rect, out var bars))
-                edges[rect] = bars = new EdgeReservations(rect, CheckDisplays);
-            var monitor = MonitorFromPoint(rect.Location, 2);
+            var (rect, monitor) = target;
+            if (!edges.TryGetValue(target, out var bars))
+                edges[target] = bars = new EdgeReservations(rect, CheckDisplays);
             if (GetDpiForMonitor(monitor, 0, out uint dpi, out _) != 0 || dpi == 0) dpi = 96;
             float scale = Scene.FitScale(rect.Size, dpi / 96f);
             int Pixels(float dip) => (int)Math.Ceiling(dip * scale);
@@ -64,7 +67,7 @@ internal sealed partial class DesktopSession
                 var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
                 return GetMonitorInfoW(monitor, ref info)
                     ? Rectangle.FromLTRB(info.WorkLeft, info.WorkTop, info.WorkRight, info.WorkBottom)
-                    : screen.WorkingArea;
+                    : screens[index].WorkingArea;
             }
             // After SW_HIDE, ABM_QUERYPOS can extend to the monitor edge
             // while rcWork still subtracts the taskbar. Use actual work-area
@@ -76,7 +79,7 @@ internal sealed partial class DesktopSession
             bars.Update(options.MenuBar ? Pixels(Scene.HeaderHeight) : 0, Math.Max(0, reserved - shared));
             var area = IncludeEdges(WorkArea(), bars.Top, bars.Bottom);
             if (acquired && area.Bottom == rect.Bottom - strip) area.Height += strip;
-            return new Viewport(rect, area, dpi);
+            return new Viewport(rect, area, dpi, monitor);
         }).ToArray();
     }
 }

@@ -188,6 +188,7 @@ internal sealed partial class DesktopSession : ApplicationContext
     private void DisplayChanged(object? sender, EventArgs e) => Post(() =>
     {
         ResetCorner();
+        foreach (var bars in edges.Values) bars.DeferForDisplayChange();
         displays.Stop();
         displays.Start();
     });
