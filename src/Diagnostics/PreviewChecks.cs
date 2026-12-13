@@ -254,6 +254,13 @@ internal static class PreviewChecks
             frame.Save(Path.Combine(folder, name + ".png"), ImageFormat.Png);
         }
         Save("desktop");
+        using (var menu = PowerMenu.Build(1.25f, _ => { }, _ => { }, PowerActions.Available))
+        {
+            menu.Origin(new Rectangle(0, 44, 1440, 680), new Point(15, 44), context: true);
+            using var frame = new Bitmap(menu.Width, menu.Height, Glass.Argb);
+            menu.DrawToBitmap(frame, menu.ClientRectangle);
+            frame.Save(Path.Combine(folder, "power-menu.png"), ImageFormat.Png);
+        }
         int middle = scene.State.Count / 2;
         scene.State.PointTo(middle, scene.State.Center(middle));
         Save("hover");

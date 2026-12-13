@@ -41,7 +41,7 @@ internal sealed partial class DesktopSession
         cornerTimer.Stop();
     }
 
-    private bool GesturesBlocked() => exiting || rebuilding || !options.Desktop || menu.Visible ||
+    private bool GesturesBlocked() => exiting || rebuilding || powerPending || !options.Desktop || menu.Visible ||
         windows.Count == 0 || windows.Exists(view => view.BlocksGestures);
 
     // Explorer can take focus before Raw Input delivers the click that

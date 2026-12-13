@@ -198,8 +198,11 @@ internal sealed partial class Scene : IDisposable
         tint.Blend = new Blend { Positions = [0, .34f, .66f, 1], Factors = [0, 0, 1, 1] };
         g.FillRectangle(tint, 0, 0, w, HeaderHeight);
         Color left = darkLeft ? Ink : Color.White, right = darkRight ? Ink : Color.White;
+        if (Highlight == Command.About)
+            Glass.Fill(g, new(12, 3, 92, 29), 8, Color.FromArgb(darkLeft ? 22 : 36, left));
         Logo(g, 19, 7, 21, left);
         Text(g, "Cove", 45, 17, 15, left, true);
+        Glyph(g, "\uE70D", 95, HeaderHeight / 2, 10, left);
         DrawHeaderMedia(g);
         DrawHeaderTray(g, right);
         DrawStatus(g, right);

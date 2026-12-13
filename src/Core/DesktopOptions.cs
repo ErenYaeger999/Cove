@@ -1,4 +1,3 @@
-using Microsoft.Win32;
 using System.IO;
 using System.Text.Json;
 
@@ -28,30 +27,8 @@ internal sealed record DesktopOptions
 
     internal static string Location => Path.Combine(Environment.GetFolderPath(
         Environment.SpecialFolder.LocalApplicationData), "Cove", "desktop.json");
-    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private static string Launch => $"\"{Application.ExecutablePath}\" --startup";
-
-    internal static bool StartupConfigured()
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-            return string.Equals(key?.GetValue("Cove") as string, Launch, StringComparison.OrdinalIgnoreCase);
-        }
-        catch (Exception e) when (Recoverable(e)) { return false; }
-    }
-
-    internal static bool SetStartup(bool enabled)
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-            if (enabled) key.SetValue("Cove", Launch);
-            else if (StartupConfigured()) key.DeleteValue("Cove", false);
-            return StartupConfigured() == enabled;
-        }
-        catch (Exception e) when (Recoverable(e)) { return false; }
-    }
+    internal static bool StartupConfigured(bool migrate = false) => LoginStartup.Configured(migrate);
+    internal static bool SetStartup(bool enabled) => LoginStartup.Set(enabled);
 
     private static bool Recoverable(Exception e) => e is IOException or UnauthorizedAccessException
         or ArgumentException or System.Security.SecurityException or JsonException;

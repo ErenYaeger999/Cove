@@ -112,7 +112,7 @@ internal sealed partial class PreviewWindow
 
     private void HighlightHeader(Command cmd, bool refresh = false)
     {
-        var value = Scene.IsStatus(cmd) || cmd is Command.Clock or Command.Media or Command.Tray ||
+        var value = Scene.IsStatus(cmd) || cmd is Command.About or Command.Clock or Command.Media or Command.Tray ||
             Scene.IsTransport(cmd) || Scene.IsTrayIcon(cmd)
             ? cmd : Command.None;
         if (value == scene.Highlight && !refresh) return;

@@ -86,6 +86,12 @@ internal static class DesktopChecks
         CheckDockGeometry();
         CheckEdges();
         CheckMaintenance();
+        int elapsed = 0;
+        Check(LoginReadiness.WaitForShell(() => elapsed >= 2000, ms => elapsed += ms) && elapsed == 2000,
+            "login before Explorer is ready");
+        elapsed = 0;
+        Check(!LoginReadiness.WaitForShell(() => false, ms => elapsed += ms) && elapsed == 15000,
+            "missing Explorer must not block login indefinitely");
         Check(!new DesktopOptions().DockAutoHide, "Dock should stay visible by default");
         var data = new DesktopOptions { Desktop = true, Animate = false, SizeMode = 2, DockAutoHide = true };
         string file = Path.Combine(Path.GetTempPath(), "Cove-check-" + Guid.NewGuid().ToString("N") + ".json");
@@ -223,6 +229,13 @@ internal static class DesktopChecks
             "lost native taskbar clearance");
         Check(DesktopSession.IncludeEdges(work, upper, default).Bottom == work.Bottom, "auto-hide occupied space");
         Check(DesktopSession.IncludeEdges(work, default, lower).Top == work.Top, "unrequested top margin");
+        var monitor = new Rectangle(-1920, 0, 1920, 1080);
+        Check(DesktopSession.SharedBottom(monitor, work, lower, 40) == 40, "hidden bar left a double gap");
+        Check(DesktopSession.SharedBottom(monitor, work, lower with { Y = 984 }, 40) == 40,
+            "AppBar at screen edge while Explorer still reserves space");
+        Check(DesktopSession.SharedBottom(monitor, work, lower, 0) == 0 &&
+            DesktopSession.SharedBottom(monitor, work, lower, 32) == 0 &&
+            DesktopSession.SharedBottom(monitor, monitor, default, 40) == 0, "overlapping another appbar");
         var trigger = new DockRevealTrigger();
         var dock = new Rectangle(150, 918, 700, 76);
         bool At(int time, int x, int y, bool auto = true, bool full = false, bool hold = false) =>

@@ -29,6 +29,9 @@ internal static class Program
                     DockContextMenuChecks.Run();
                     DockRecentChecks.Run();
                     QuickChecks.Run();
+                    PowerActionChecks.Run();
+                    PowerMenuChecks.Run();
+                    StartupChecks.Run();
                     HeaderMediaChecks.Run();
                     TrayLayoutChecks.Run();
                     TrayChecks.Run();
@@ -48,6 +51,7 @@ internal static class Program
         }
         catch (Exception ex) when (args.Length > 0)
         {
+            if (args is ["--startup"]) LoginReadiness.Log($"failed {ex.GetType().Name} 0x{ex.HResult:X8}");
             Console.Error.WriteLine(ex);
             return 1;
         }

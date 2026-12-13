@@ -63,7 +63,7 @@ internal sealed partial class TaskbarLease(Action<Action> post, Action lost) : I
     private sealed record Backup(
         [property: System.Text.Json.Serialization.JsonRequired] bool AllScreens,
         [property: System.Text.Json.Serialization.JsonRequired] bool AutoHide,
-        Identity[] Visible, Guid Owner = default);
+        Identity[] Visible, Guid Owner = default, bool VisibilityOnly = false);
     private readonly record struct Identity(long Handle, uint Process);
 
     // Process.Exited may run off-thread or during WaitForExit. Check ownership
@@ -164,10 +164,27 @@ internal sealed partial class TaskbarLease(Action<Action> post, Action lost) : I
     [DllImport("user32")] private static extern uint GetWindowThreadProcessId(nint window, out uint process);
     [DllImport("user32")] private static extern bool IsWindowVisible(nint window);
     [DllImport("user32")] private static extern bool ShowWindowAsync(nint window, int command);
+    [DllImport("user32")] private static extern bool GetWindowRect(nint window, out NativeRect rect);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect { public int Left, Top, Right, Bottom; }
+
+    // A hidden, normally docked Windows 11 taskbar can still reserve space.
+    // Only reclaim a strip belonging to Explorer on this exact display.
+    internal static int BottomHeight(Rectangle display, bool includeSecondary, bool hidden)
+    {
+        foreach (var bar in Taskbars.Enumerate(includeSecondary))
+        {
+            if (IsWindowVisible(bar.Handle) == hidden || !GetWindowRect(bar.Handle, out var r)) continue;
+            if (r.Left == display.Left && r.Right == display.Right && r.Bottom == display.Bottom &&
+                r.Top > display.Top + display.Height / 2 && r.Top < display.Bottom)
+                return display.Bottom - r.Top;
+        }
+        return 0;
+    }
 
     private readonly record struct Bar(nint Handle, uint Process);
     private enum BarAction { Ignore, Hide, Retry }
-    private sealed class Taskbars(bool all, bool autoHide, Guid owner, string path)
+    private sealed class Taskbars(bool all, bool autoHide, Guid owner, string path, bool visibilityOnly = true)
     {
         private readonly Dictionary<Bar, bool> visible = [];
 
@@ -176,7 +193,7 @@ internal sealed partial class TaskbarLease(Action<Action> post, Action lost) : I
             try
             {
                 var snapshot = new Backup(all, autoHide, visible.Where(entry => entry.Value)
-                    .Select(entry => new Identity(entry.Key.Handle, entry.Key.Process)).ToArray(), owner);
+                    .Select(entry => new Identity(entry.Key.Handle, entry.Key.Process)).ToArray(), owner, visibilityOnly);
                 if (ReadBackup(path) is { } current && current.Owner != owner) return false;
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 File.WriteAllBytes(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(snapshot));
@@ -188,7 +205,7 @@ internal sealed partial class TaskbarLease(Action<Action> post, Action lost) : I
 
         internal static bool Recover(Backup snapshot, string file)
         {
-            var bars = new Taskbars(snapshot.AllScreens, snapshot.AutoHide, snapshot.Owner, file);
+            var bars = new Taskbars(snapshot.AllScreens, snapshot.AutoHide, snapshot.Owner, file, snapshot.VisibilityOnly);
             foreach (var entry in snapshot.Visible)
                 bars.visible[new Bar((nint)entry.Handle, entry.Process)] = true;
             return bars.Restore();
@@ -206,7 +223,7 @@ internal sealed partial class TaskbarLease(Action<Action> post, Action lost) : I
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return false; }
         }
 
-        private static IEnumerable<Bar> Enumerate(bool includeSecondary)
+        internal static IEnumerable<Bar> Enumerate(bool includeSecondary)
         {
             GetWindowThreadProcessId(GetShellWindow(), out uint shell);
             if (shell == 0) yield break;
@@ -247,11 +264,8 @@ internal sealed partial class TaskbarLease(Action<Action> post, Action lost) : I
 
         internal bool Hide()
         {
-            // Reclaim the work area first. Auto-hide alone still leaves an edge
-            // that competes with Cove when the pointer reaches the bottom.
-            if (!autoHide && AutoHide(true) != true) return false;
-            // Explorer can show either bar again during the transition. Give
-            // both displays time to converge before deciding recovery is needed.
+            // Never set Windows' persistent auto-hide preference. If power is
+            // lost, the next Explorer creates its bars with the user's settings.
             for (int i = 0; i < 48; i++)
             {
                 if (HideVisible()) return true;
@@ -287,12 +301,7 @@ internal sealed partial class TaskbarLease(Action<Action> post, Action lost) : I
             return any && hidden;
         }
 
-        internal void Maintain()
-        {
-            if (AutoHide() is not bool active) return;
-            if (!active && AutoHide(true) != true) return;
-            HideVisible();
-        }
+        internal void Maintain() => HideVisible();
 
         internal bool Restore()
         {
@@ -307,7 +316,13 @@ internal sealed partial class TaskbarLease(Action<Action> post, Action lost) : I
                     ShowWindowAsync(bar.Handle, 4); // SW_SHOWNOACTIVATE
                     pending = true;
                 }
-                if (AutoHide() is bool active)
+                if (visibilityOnly)
+                {
+                    if (!pending) return DeleteOwnedBackup();
+                }
+                // Only pre-0.6 leases changed ABM_SETSTATE. Keep recovery
+                // compatible without undoing a new setting chosen by the user.
+                else if (AutoHide() is bool active)
                 {
                     if (active != autoHide) AutoHide(autoHide);
                     else if (!pending) return DeleteOwnedBackup();

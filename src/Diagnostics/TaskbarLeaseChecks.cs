@@ -61,13 +61,15 @@ internal sealed partial class TaskbarLease
             old.RememberInitial(hidden, false);
             Check(old.Save() && old.TrackVisible(hidden, true) == BarAction.Ignore, "originally hidden bar changed");
             Check(old.TrackVisible(added, false) == BarAction.Ignore && old.TrackVisible(added, true) == BarAction.Hide &&
-                ReadBackup(file)?.Visible is [{ Handle: 11, Process: 1 }], "new taskbar was not saved before hiding");
+                ReadBackup(file) is { VisibilityOnly: true, Visible: [{ Handle: 11, Process: 1 }] },
+                "new taskbar was not saved as visibility-only before hiding");
             Check(old.DeleteOwnedBackup() && current.Save() && !old.Save() && !old.DeleteOwnedBackup(),
                 "previous guard overwrote or removed a newer snapshot");
             Check(old.TrackVisible(new Bar(12, 1), true) == BarAction.Retry && current.DeleteOwnedBackup(),
                 "bar hidden before its backup could be written");
             File.WriteAllText(file, """{"AllScreens":true,"AutoHide":false,"Visible":[]}""");
-            Check(ReadBackup(file)?.Owner == Guid.Empty, "legacy snapshot migration");
+            Check(ReadBackup(file) is { VisibilityOnly: false } legacy && legacy.Owner == Guid.Empty,
+                "legacy snapshot migration");
         }
         finally
         {

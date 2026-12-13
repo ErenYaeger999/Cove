@@ -23,6 +23,7 @@ internal sealed partial class PreviewWindow
     private bool pendingPaint;
     private Rectangle topDamage, dockDamage, contentDamage;
     private bool IsDesktop => isDesktop;
+    internal bool Presented => layer != null && !stopping && !IsDisposed && Visible;
 
     internal PreviewWindow(DesktopSession session, DesktopOptions options, Rectangle display, Rectangle area) : this()
     {
@@ -103,6 +104,7 @@ internal sealed partial class PreviewWindow
         if (Suspended || !Ready || !IsHandleCreated || scene.Wall.Size != ClientSize) return;
         try
         {
+            bool first = layer == null;
             if (layer == null || layer.Size != ClientSize)
             {
                 layer?.Dispose();
@@ -120,6 +122,7 @@ internal sealed partial class PreviewWindow
                 }
             }
             layer.Present(Handle, scene, dirty, Bounds.Location, passHeader);
+            if (first) session?.SurfaceReady(this);
         }
         catch (Win32Exception) when (IsDesktop)
         {

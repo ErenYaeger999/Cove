@@ -32,6 +32,9 @@ internal sealed partial class DesktopSession
         Rectangle.FromLTRB(work.Left, top.IsEmpty ? work.Top : top.Top,
             work.Right, bottom.IsEmpty ? work.Bottom : bottom.Bottom);
 
+    internal static int SharedBottom(Rectangle display, Rectangle work, Rectangle bottom, int hidden) =>
+        hidden > 0 && work.Bottom + bottom.Height == display.Bottom - hidden ? hidden : 0;
+
     private Viewport[] UpdateLayout()
     {
         if (!options.Desktop)
@@ -55,15 +58,25 @@ internal sealed partial class DesktopSession
             if (GetDpiForMonitor(monitor, 0, out uint dpi, out _) != 0 || dpi == 0) dpi = 96;
             float scale = Scene.FitScale(rect.Size, dpi / 96f);
             int Pixels(float dip) => (int)Math.Ceiling(dip * scale);
-            bars.Update(options.MenuBar ? Pixels(Scene.HeaderHeight) : 0,
-                options.DockAutoHide ? 0 : Pixels(Interaction.ReservedDockHeight(options.SizeMode)));
-
             // Screen.WorkingArea can be cached until WM_SETTINGCHANGE is dispatched.
-            var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
-            var work = GetMonitorInfoW(monitor, ref info)
-                ? Rectangle.FromLTRB(info.WorkLeft, info.WorkTop, info.WorkRight, info.WorkBottom)
-                : screen.WorkingArea;
-            return new Viewport(rect, IncludeEdges(work, bars.Top, bars.Bottom), dpi);
+            Rectangle WorkArea()
+            {
+                var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
+                return GetMonitorInfoW(monitor, ref info)
+                    ? Rectangle.FromLTRB(info.WorkLeft, info.WorkTop, info.WorkRight, info.WorkBottom)
+                    : screen.WorkingArea;
+            }
+            // After SW_HIDE, ABM_QUERYPOS can extend to the monitor edge
+            // while rcWork still subtracts the taskbar. Use actual work-area
+            // consumption for sizing and the negotiated bounds for painting.
+            bool acquired = SystemTray != null;
+            int strip = options.HideTaskbar ? TaskbarLease.BottomHeight(rect, options.AllScreens, acquired) : 0;
+            int reserved = options.DockAutoHide ? 0 : Pixels(Interaction.ReservedDockHeight(options.SizeMode));
+            int shared = strip > 0 ? SharedBottom(rect, WorkArea(), bars.Bottom, strip) : 0;
+            bars.Update(options.MenuBar ? Pixels(Scene.HeaderHeight) : 0, Math.Max(0, reserved - shared));
+            var area = IncludeEdges(WorkArea(), bars.Top, bars.Bottom);
+            if (acquired && area.Bottom == rect.Bottom - strip) area.Height += strip;
+            return new Viewport(rect, area, dpi);
         }).ToArray();
     }
 }

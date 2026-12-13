@@ -1,6 +1,6 @@
 # Cove 架构与设计决策
 
-当前基线为 [`0.5.0-preview.3`](../Directory.Build.props)，面向 Windows 11 x64。独立桌面模式将程序坞和顶栏绘制到每个目标显示器的透明窗口，窗口预览模式保留带壁纸的普通窗口。两种模式共用应用分组、系统状态、交互与玻璃轮廓。Windows 仍管理原任务栏和固定项。
+当前基线为 [`0.6.0-preview.1`](../Directory.Build.props)，面向 Windows 11 x64。独立桌面模式将程序坞和顶栏绘制到每个目标显示器的透明窗口，窗口预览模式保留带壁纸的普通窗口。两种模式共用应用分组、系统状态、交互与玻璃轮廓。Windows 仍管理原任务栏和固定项。
 
 ## 安装和启动
 
@@ -14,7 +14,7 @@
 flowchart TD
     Entry["Program 入口"] --> Session["DesktopSession / 托盘与配置"]
     Session --> Host["PreviewWindow / 每屏一个宿主"]
-    Session --> Lease["TaskbarLease / 可选自动隐藏及恢复进程"]
+    Session --> Lease["TaskbarLease / 临时隐藏与恢复进程"]
     Session --> Edges["EdgeReservations / 各屏 AppBar"]
     Host --> Blur["DesktopBackdrop / 系统背景模糊"]
     Host --> Surface["DesktopSurface / 透明桌面层"]
@@ -55,7 +55,11 @@ Windows Forms 提供窗口和消息泵，WPF 的图像接口负责调用 WIC，�
 
 [DesktopSession](../src/Host/DesktopSession.cs) 在当前 Windows 会话内用命名互斥量限制实例数，维护一个托盘入口和一套桌面选项。再次普通启动会通知已有实例打开设置。`--controls` 请求快捷设置，重复的登录启动请求直接返回。显示设置变化和睡眠恢复通知经 340 ms 合并后复核布局，仅在屏幕、可绘制范围或 DPI 变化时重建。
 
-[DesktopLayout](../src/Host/DesktopLayout.cs) 按物理屏幕坐标持有 [EdgeReservations](../src/Platform/EdgeReservations.cs)。启用的顶栏与常显 Dock 各用一个不显示、不激活的 AppBar 窗口，分别注册、查询、按目标厚度预留，收到位置变化通知后合并处理。顶栏为 35 DIP。底部为 76 DIP × 密度上限，加上方 4 DIP 和下方 6 DIP。动态图标数量、放大及弹窗不改变工作区。Explorer 重启后重新注册，取消常显、切换预览或退出时释放相应占位。绘制范围按系统工作区加回 Cove 自己的预留条带计算，保留其他工具栏和原生任务栏的空间。
+[LoginStartup](../src/Platform/LoginStartup.cs) 将 `Cove.exe --startup` 注册为当前用户启动文件夹中的 `Cove.lnk`。升级时检查路径、参数、已有偏好和 Windows 禁用记录，确认快捷方式可读后才移除对应的旧 Run 项。用户从外部删除了启动项时，仅凭 JSON 不会重建。卸载时校验目标路径和参数，保留其他副本的快捷方式。登录启动时 [LoginReadiness](../src/Host/LoginReadiness.cs) 最多等待 Explorer 15 秒。超时仍尝试显示界面。`startup.log` 仅记录时间、启动阶段及异常类型和错误码，超过 16 KiB 后重新写入。
+
+[PowerMenu](../src/Host/PowerMenu.cs) 在顶栏、Dock 右键及托盘菜单共享操作。打开菜单和执行请求时均查询电源能力。现代待机可提供睡眠，休眠需要 S4 和完整休眠文件。[SessionPower](../src/Host/SessionPower.cs) 合并并发请求，注销、重启和关机默认取消，确认后由 [PowerActions](../src/Platform/PowerActions.cs) 在后台向 Windows 提交请求。按需临时启用已有的关机权限，不强制关闭应用。休眠和睡眠调用可能在唤醒时返回。
+
+[DesktopLayout](../src/Host/DesktopLayout.cs) 按物理屏幕坐标持有 [EdgeReservations](../src/Platform/EdgeReservations.cs)。启用的顶栏与常显 Dock 各用一个不显示、不激活的 AppBar 窗口，分别注册、查询、按目标厚度预留，收到位置变化通知后合并处理。顶栏为 35 DIP。底部为 76 DIP × 密度上限，加上方 4 DIP 和下方 6 DIP。动态图标数量、放大及弹窗不改变工作区。Explorer 重启后重新注册，取消常显、切换预览或退出时释放相应占位。绘制范围按系统工作区加回 Cove 预留条带计算。接管前测量当前屏幕的原生任务栏，仅在它与系统扣除的底边一致时复用对应高度。隐藏成功后才向屏幕底边扩展画布，其他工具栏的空间仍保留。
 
 独立模式使用 PerMonitorV2，每个目标屏幕有自己的 `WS_EX_LAYERED` 窗口、布局和材质缓存。窗口跟随屏幕工作区。关闭「在所有显示器上显示」后只保留主屏。[DesktopVisibility](../src/Platform/DesktopVisibility.cs) 优先读取前台窗口的 DWM 边框范围，失败时用窗口矩形。程序坞与顶栏分别判断相交。仅当外框和客户区都覆盖整屏（容许边缘 2 像素误差）时抑制边缘唤出。带标题栏或可缩放边框的最大化窗口仍可唤出。客户区无法读取时按边框样式回退，完全模拟无框游戏的自定义窗口仍可能误判。
 
@@ -65,9 +69,9 @@ Windows Forms 提供窗口和消息泵，WPF 的图像接口负责调用 WIC，�
 
 [DesktopSurface](../src/Platform/DesktopSurface.cs) 让 GDI+ 和内存设备上下文共用一张自顶向下的预乘 Alpha 位图。首次提交整面，后续将重绘区域裁到画布内，先清为透明，再绘制相交图层，最后通过 `UpdateLayeredWindowIndirect` 提交脏矩形。全透明像素允许点击穿透。每屏仍需常驻完整画布，关闭时释放位图、绘图对象与原生句柄。分层窗口提交遇到 Win32 错误时尝试切回窗口预览。
 
-隐藏系统任务栏默认关闭。[TaskbarLease](../src/Platform/TaskbarLease.cs) 由同一可执行文件的 `--taskbar-guard` 进程管理，在改动前将本会话的自动隐藏状态及可见任务栏标识写入 `%LOCALAPPDATA%\Cove\taskbar-<会话号>.json`。先传入主任务栏句柄，通过 `SHAppBarMessage` 释放工作区，再对实际由 Explorer 管理的主、副任务栏调用 `ShowWindowAsync`。关闭多屏时只显式隐藏主屏任务栏，Windows 自带自动隐藏仍是系统级设置。每 1.8 秒复核一次，显示器插拔后重新记录句柄。无法保存恢复信息或确认隐藏时放弃接管。
+隐藏系统任务栏默认关闭。所有目标屏的分层窗口成功提交首帧后才启动 [TaskbarLease](../src/Platform/TaskbarLease.cs) 的 `--taskbar-guard` 守护进程。它在改动前将本会话的可见任务栏标识写入 `%LOCALAPPDATA%\Cove\taskbar-<会话号>.json`，仅对匹配的 Explorer 窗口调用 `ShowWindowAsync`。新版恢复记录带 `VisibilityOnly` 标记，不修改 Windows 自动隐藏设置。仅在恢复旧版记录时按原值还原系统设置。关闭多屏时只隐藏主屏任务栏。每 1.8 秒复核一次，显示器插拔后重新记录句柄。无法保存恢复信息或确认隐藏时放弃接管。
 
-关闭选项、切回预览、主进程退出时，守护进程还原原先可见的任务栏和自动隐藏状态。同一会话用互斥锁保护守护交接，恢复记录带有所有者标识。旧守护未退出前不接管，记录损坏时保留原文件。主进程收到守护进程的退出通知时，会确认退出的是当前守护进程并排除主动停止。若守护进程意外退出，主进程释放托盘桥、尝试恢复任务栏并提示用户。两个进程同时停止时无法立即恢复。重新启动可用记录恢复后再应用配置，`--restore-taskbar` 会同时关闭隐藏偏好，并保留其他版本写入的未知配置项。窗口操作仅匹配重新枚举的任务栏句柄和 Explorer 进程号。
+关闭选项、切回预览、主进程退出时，守护进程还原原先可见的任务栏。同一会话用互斥锁保护守护交接，恢复记录带有所有者标识。旧守护未退出前不接管，记录损坏时保留原文件。主进程收到守护进程的退出通知时，会确认退出的是当前守护进程并排除主动停止。若守护进程意外退出，主进程释放托盘桥、尝试恢复任务栏并提示用户。两个进程同时停止时无法立即恢复。重新启动可用记录恢复后再应用配置，`--restore-taskbar` 会同时关闭隐藏偏好，并保留其他版本写入的未知配置项。窗口操作仅匹配重新枚举的任务栏句柄和 Explorer 进程号。
 
 ### 托盘与后台应用
 
@@ -91,7 +95,7 @@ Windows Forms 提供窗口和消息泵，WPF 的图像接口负责调用 WIC，�
 
 | 文件 | 内容 |
 | --- | --- |
-| [desktop.json](../src/Core/DesktopOptions.cs) | 桌面模式、Dock 自动隐藏、多屏、外观、壁纸文件路径等。旧版 SmartHide 不映射到 DockAutoHide，升级默认常显。登录启动由用户手动开启，实际状态以当前用户注册表 Run 项为准 |
+| [desktop.json](../src/Core/DesktopOptions.cs) | 桌面模式、Dock 自动隐藏、多屏、外观、壁纸文件路径等。旧版 SmartHide 不映射到 DockAutoHide，升级默认常显。登录启动由用户手动开启，实际状态由启动文件夹、兼容的旧启动项和系统禁用记录共同决定 |
 | [dock.json](../src/Core/DockArrangement.cs) | 自定义顺序与应用组。只保存稳定标识的 SHA-256 摘要，不保存临时窗口句柄。启动目标仍由当前可用应用提供 |
 | [quick.json](../src/Platform/QuickSettings.cs) | 四个不重复的快捷入口标识及顺序 |
 

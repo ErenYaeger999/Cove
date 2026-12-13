@@ -93,6 +93,27 @@ begin
       Result := CloseMessage;
 end;
 
+procedure RemoveStartupShortcut();
+var
+  Name: String;
+  Shell, Shortcut: Variant;
+begin
+  Name := ExpandConstant('{userstartup}\Cove.lnk');
+  if not FileExists(Name) then
+    Exit;
+  { A portable copy may own the link. Never remove it by name alone. }
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Shortcut := Shell.CreateShortcut(Name);
+    if (CompareText(Shortcut.TargetPath, ExpandConstant('{app}\Cove.exe')) = 0)
+       and (Shortcut.Arguments = '--startup') then
+      if not DeleteFile(Name) then
+        Log('Could not remove the Cove startup shortcut.');
+  except
+    Log('Could not verify the Cove startup shortcut. Leaving it in place.');
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Value, Expected: String;
@@ -103,6 +124,7 @@ begin
     SuppressibleMsgBox(CloseMessage, mbError, MB_OK, IDOK);
     Abort;
   end;
+  RemoveStartupShortcut();
   Expected := '"' + ExpandConstant('{app}\Cove.exe') + '" --startup';
   if RegQueryStringValue(HKCU, RunKey, 'Cove', Value) and (CompareText(Value, Expected) = 0) then
     RegDeleteValue(HKCU, RunKey, 'Cove');

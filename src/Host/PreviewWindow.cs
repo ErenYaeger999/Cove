@@ -284,6 +284,11 @@ internal sealed partial class PreviewWindow : Form
         if (!SameTarget(pressedButton, e.Button, pressedPane, ClickPane(e.Location), pressedCommand, hit) ||
             pressedApp != scene.GetApp(hit)?.Key) return;
         if (HandleTrayClick(e) || HandleDockClick(e)) return;
+        if (hit == Command.About && session != null && e.Button is MouseButtons.Left or MouseButtons.Right)
+        {
+            ShowCoveMenu();
+            return;
+        }
         if (Scene.IsTransport(hit))
         {
             var track = pressedTrack;
@@ -299,6 +304,7 @@ internal sealed partial class PreviewWindow : Form
             if (!scene.DockMenuAt(e.Location)) return;
             var menu = new ContextMenuStrip();
             menu.Items.Add("桌面设置", null, (_, _) => Run(Command.Settings));
+            if (session != null) PowerMenu.AddSubmenu(menu.Items, session.RequestPower);
             if (session?.SystemTray != null) menu.Items.Add("后台应用", null, (_, _) => OpenFromTray(Command.Tray));
             if (IsDesktop)
                 menu.Items.Add(scene.Options.HideTaskbar ? "恢复 Windows 任务栏" : "隐藏 Windows 任务栏",

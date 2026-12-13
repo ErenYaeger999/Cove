@@ -25,6 +25,7 @@ internal sealed partial class DesktopSession : ApplicationContext
     private readonly Control dispatcher = new();
     private readonly Icon icon;
     private DesktopOptions options;
+    private Command? pendingOpen;
     private bool rebuilding, exiting, disposed;
     [DllImport("user32.dll")] private static extern bool DestroyIcon(nint icon);
 
@@ -48,6 +49,12 @@ internal sealed partial class DesktopSession : ApplicationContext
                 return SessionControl.Report(TaskbarLease.Released() ? SessionControl.Result.Success : SessionControl.Result.RestoreFailed);
             if (mode == "--restore-taskbar")
                 return SessionControl.Report(SessionControl.RestoreTaskbar(TaskbarLease.Recover, DesktopOptions.Location));
+            if (mode == "--startup")
+            {
+                LoginReadiness.Log("waiting for Explorer");
+                if (!LoginReadiness.WaitForShell(() => TrayBridge.ExplorerTray() != 0, Thread.Sleep))
+                    LoginReadiness.Log("Explorer timeout, continuing startup");
+            }
             bool recovered = TaskbarLease.Recover();
             if (!FirstRun.TryBegin(ref mode)) return 0;
             using var app = new DesktopSession(mode);
@@ -65,7 +72,7 @@ internal sealed partial class DesktopSession : ApplicationContext
         options = stored with
         {
             Desktop = mode switch { "--desktop" => true, "--preview" => false, _ => stored.Desktop },
-            StartOnLogin = DesktopOptions.StartupConfigured()
+            StartOnLogin = DesktopOptions.StartupConfigured(stored.StartOnLogin)
         };
         _ = dispatcher.Handle;
         Updates = new UpdateMonitor(state =>
@@ -91,6 +98,7 @@ internal sealed partial class DesktopSession : ApplicationContext
         menu.Items.Add("快捷设置", null, (_, _) => Open(Command.Volume));
         menu.Items.Add("更换壁纸…", null, (_, _) => Open(Command.Open));
         menu.Items.Add("检查更新…", null, (_, _) => Open(Command.CheckNow));
+        PowerMenu.AddSubmenu(menu.Items, RequestPower);
         menu.Items.Add(new ToolStripSeparator());
         var toggle = menu.Items.Add("", null, (_, _) => Change(Command.DesktopMode, null));
         menu.Opening += (_, _) => toggle.Text = options.Desktop ? "切换到窗口预览" : "切换到独立桌面";
@@ -106,12 +114,11 @@ internal sealed partial class DesktopSession : ApplicationContext
         // Continue to accept the old signal from earlier portable builds.
         restoreWatch = ThreadPool.RegisterWaitForSingleObject(restore, (_, _) => Post(() => RestoreTaskbar()), null, -1, false);
         Post(() => _ = SessionControl.Listen(SessionControl.Name, RestoreTaskbar, ExitThread, shutdown.Token));
-        UpdateLease();
+        pendingOpen = mode switch { "--controls" => Command.Network, "--tray" => Command.Tray, _ => null };
         SyncGestures();
         Rebuild();
+        if (mode == "--startup") Post(() => LoginReadiness.Log("message loop ready"));
         Updates.Configure(options.AutoCheckUpdates, startup: true);
-        if (mode == "--controls") Post(() => Open(Command.Network));
-        if (mode == "--tray") Post(() => Open(Command.Tray));
     }
 
     private SessionControl.Result RestoreTaskbar()
@@ -126,20 +133,25 @@ internal sealed partial class DesktopSession : ApplicationContext
         return result;
     }
 
-    private void UpdateLease()
+    // Form.Show posts OnShown. Do not hide Explorer until every target
+    // has actually submitted its first layered frame, including on login.
+    internal void SurfaceReady(PreviewWindow window) => Post(() =>
     {
-        if (!options.Desktop || !options.HideTaskbar)
+        if (!options.Desktop || !options.HideTaskbar || SystemTray != null ||
+            !windows.Contains(window) || !windows.TrueForAll(view => view.Presented)) return;
+        if (!taskbar.Acquire(options.AllScreens))
         {
-            StopSystemTray();
-            if (!taskbar.Release()) Warning("未能确认系统任务栏已恢复，请稍后再试。");
+            TaskbarFailed("无法安全接管系统任务栏");
+            return;
         }
-        else if (!taskbar.Acquire(options.AllScreens))
+        SystemTray = new SystemTray(Post, (items, header) =>
         {
-            StopSystemTray();
-            options = options with { HideTaskbar = false };
-            Warning("未能确认恢复机制或自动隐藏状态，已停止接管任务栏。");
-        }
-    }
+            foreach (var view in windows) view.ReceiveTray(items, header);
+        }, () => TaskbarFailed("未能启动托盘"));
+        // The hidden bar may still reserve part of the bottom edge.
+        Rebuild(checkOnly: true);
+        FlushPendingOpen();
+    });
 
     private void TaskbarFailed(string reason)
     {
@@ -200,11 +212,6 @@ internal sealed partial class DesktopSession : ApplicationContext
             lastLayout = layout;
             ResetCorner();
             CloseWindows();
-            if (options.Desktop && options.HideTaskbar)
-                SystemTray ??= new SystemTray(Post, (items, header) =>
-                {
-                    foreach (var view in windows) view.ReceiveTray(items, header);
-                }, () => TaskbarFailed("未能启动托盘"));
             foreach (var screen in layout)
             {
                 var window = new PreviewWindow(this, options, screen.Display, screen.Area);
@@ -216,7 +223,8 @@ internal sealed partial class DesktopSession : ApplicationContext
                 if (SystemTray != null) window.ReceiveTray(SystemTray.Items, true);
             }
             SyncMedia();
-            if (reopen) Open(Command.Desktop);
+            if (reopen) pendingOpen = Command.Desktop;
+            FlushPendingOpen();
             if (options.Desktop) CheckDisplays();
         }
         finally { rebuilding = false; }
@@ -230,6 +238,15 @@ internal sealed partial class DesktopSession : ApplicationContext
             if (!window.IsDisposed) window.Dispose();
         }
         windows.Clear();
+    }
+
+    // The first layout may still need to expand into the Windows taskbar
+    // strip. Open the requested panel only on the final set of windows.
+    private void FlushPendingOpen()
+    {
+        if (pendingOpen is not { } command || (options.Desktop && options.HideTaskbar && SystemTray == null)) return;
+        pendingOpen = null;
+        Post(() => Open(command));
     }
 
     private void Open(Command command)
@@ -255,7 +272,7 @@ internal sealed partial class DesktopSession : ApplicationContext
         if (command == Command.Exit) { Post(ExitThread); return; }
         if (command == Command.StartOnLogin && !DesktopOptions.SetStartup(!options.StartOnLogin))
         {
-            Warning("未能修改登录启动设置。");
+            Warning("未能修改登录启动设置，请检查 Windows 设置 → 应用 → 启动。");
             return;
         }
         var next = command switch
@@ -283,7 +300,11 @@ internal sealed partial class DesktopSession : ApplicationContext
         bool resize = next.DockAutoHide != options.DockAutoHide || next.MenuBar != options.MenuBar ||
             next.SizeMode != options.SizeMode;
         options = next;
-        if (rebuild) UpdateLease();
+        if (rebuild)
+        {
+            StopSystemTray();
+            if (!taskbar.Release()) Warning("未能确认系统任务栏已恢复，请稍后再试。");
+        }
         SyncGestures();
         if (!options.Write(DesktopOptions.Location)) Warning("无法保存设置，本次更改仅在本次运行生效。");
         if (rebuild) Post(() => Rebuild(source != null));

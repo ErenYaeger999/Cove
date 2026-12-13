@@ -156,6 +156,7 @@ internal sealed partial class Scene
 
     internal string StatusText(Command command) => command switch
     {
+        Command.About => "Cove 菜单 · 桌面设置、休眠与关机",
         Command.Input => "输入语言  " + Status.Input,
         Command.Power => Status.BatteryPercent is int n ? (Status.Charging ? "正在充电  " : "电池  ") + n + "%" : "电源设置",
         Command.Network => !Status.Connected ? "网络未连接" : Status.Wireless ? "无线网络已连接" : "有线网络已连接",
