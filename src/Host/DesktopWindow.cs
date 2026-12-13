@@ -13,7 +13,7 @@ internal sealed partial class PreviewWindow
     private DesktopBackdrop? backdrop;
     private readonly Timer revealTimer = new();
     private long nextGeometry;
-    private bool passHeader;
+    private bool passHeader, desktopInput;
     private nint activationDestination;
     [DllImport("user32")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32")] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int w, int h, uint flags);
@@ -52,9 +52,22 @@ internal sealed partial class PreviewWindow
         get
         {
             var cp = base.CreateParams;
-            if (IsDesktop) cp.ExStyle |= 0x80000 | 0x80; // WS_EX_LAYERED | WS_EX_TOOLWINDOW
+            if (IsDesktop)
+            {
+                cp.ExStyle |= 0x80000 | 0x80; // WS_EX_LAYERED | WS_EX_TOOLWINDOW
+                if (!desktopInput) cp.ExStyle |= 0x20; // WS_EX_TRANSPARENT
+            }
             return cp;
         }
+    }
+
+    // The window covers the monitor before its first alpha mask exists.
+    // Only admit input after a desktop frame has actually been submitted.
+    private void SetDesktopInput(bool enabled)
+    {
+        if (desktopInput == enabled) return;
+        desktopInput = enabled;
+        UpdateStyles();
     }
 
     internal DesktopOptions CaptureOptions(DesktopOptions current) => current with
@@ -127,6 +140,7 @@ internal sealed partial class PreviewWindow
                 }
             }
             layer.Present(Handle, scene, dirty, Bounds.Location, passHeader);
+            SetDesktopInput(!GameActive);
             if (first) session?.SurfaceReady(this);
         }
         catch (Win32Exception) when (IsDesktop)
@@ -237,6 +251,7 @@ internal sealed partial class PreviewWindow
         {
             if (current.Game)
             {
+                SetDesktopInput(false);
                 trayMenuRequest++;
                 trayWithoutFocus = trayDragging = draggingVolume = false;
                 trayPressed = null;
