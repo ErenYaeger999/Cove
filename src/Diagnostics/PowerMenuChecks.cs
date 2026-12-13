@@ -32,6 +32,21 @@ internal static class PowerMenuChecks
             "wrong settings, about or power action");
 
         requests.Clear();
+        scene.SetApps([], new());
+        var icon = new Point((int)(scene.State.Center(0) * scene.Scale), (int)(scene.State.DockY * scene.Scale));
+        Check(scene.Hit(icon) == Command.DockPower && scene.IconCommand(0) == Command.DockPower,
+            "first Dock slot lost its power command");
+        using var dock = PowerMenu.Build(1.25f, null, requests.Add, _ => true);
+        var dockAnchor = new Point(-2460, work.Bottom + 6);
+        var dockOrigin = dock.Origin(work, dockAnchor);
+        Check(dockOrigin.Y + dock.Height < dockAnchor.Y && work.Contains(new Rectangle(dockOrigin, dock.Size)),
+            "Dock power menu failed to stay above its icon");
+        var dockRows = dock.Items.OfType<ToolStripMenuItem>().ToArray();
+        Check(dockRows.Select(r => r.Text).SequenceEqual(labels), "unexpected commands in Dock power menu");
+        foreach (var row in dockRows) row.PerformClick();
+        Check(requests.SequenceEqual(actions), "Dock power action misrouted");
+
+        requests.Clear();
         using var limited = PowerMenu.Build(1f, panels.Add, requests.Add,
             action => action is not (PowerAction.Sleep or PowerAction.Hibernate));
         var disabled = limited.Items.OfType<ToolStripMenuItem>().Where(row => !row.Enabled).ToArray();

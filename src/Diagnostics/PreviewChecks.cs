@@ -95,7 +95,8 @@ internal static class PreviewChecks
                     float cx = s.Center(i);
                     s.PointTo(i, cx);
                     Finish(s);
-                    Expect(s.IndexAt(cx, s.DockY) == i && scene.Hit(Pixel(cx, s.DockY)) == Command.Icons + i, "Icon hit drift.");
+                    var expected = i == 0 ? Command.DockPower : Command.Icons + i;
+                    Expect(s.IndexAt(cx, s.DockY) == i && scene.Hit(Pixel(cx, s.DockY)) == expected, "Icon hit drift.");
                     Expect(s.Tile(i).Width > 60 * s.Density, "No magnification.");
                     for (int j = 0; j < 8; j++) Expect(s.Tile(j).Right < s.Tile(j + 1).Left, "Overlapping tiles.");
                     Expect(s.Tile(0).Left > 0 && s.Tile(8).Right < s.Width, "Clipped tile.");
@@ -153,8 +154,8 @@ internal static class PreviewChecks
         scene.Act(Command.Close);
         Finish(s);
         scene.Act(Command.Animate);
-        scene.Act(Command.Icons);
-        Expect(!s.Moving && s.Panel == Pane.Apps && s.Reveal.Value == 1, "Reduced motion failed.");
+        scene.Act(Command.About);
+        Expect(!s.Moving && s.Panel == Pane.About && s.Reveal.Value == 1, "Reduced motion failed.");
         scene.Act(Command.MenuBar);
         Expect(scene.Hit(new Point(10, 10)) == Command.Close, "Hidden menu consumed input.");
         scene.Act(Command.Close);
@@ -216,17 +217,29 @@ internal static class PreviewChecks
         Expect(s.Dock.Left >= 20 && scene.IconCommand(s.Count - 3) == Command.More, "Overflow access.");
         scene.Act(Command.More); Finish(s);
         using (scene.Snapshot()) { }
-        scene.Act(Command.Next);
-        Expect(s.Panel == Pane.Apps && !s.Moving, "Page change re-opened launcher.");
         int overflow = s.Count - 4;
+        var area = scene.PopupSurface;
+        Expect(s.Selected == s.Count - 3 && scene.Hit(new(area.Left + 57, area.Top + 108)) == Command.App + overflow,
+            "More duplicated visible Dock items or anchored to the Windows icon.");
+        scene.Act(Command.Next);
+        Expect(s.Panel == Pane.MoreApps && !s.Moving &&
+            scene.Hit(new(area.Left + 57, area.Top + 108)) == Command.App + overflow + 8, "Overflow page change.");
         var items = scene.Apps;
         Expect(overflow >= 8 && scene.Arrangement.Move(items, items[0], items[overflow], false), "Reorder overflow item.");
         scene.SetApps(items, new());
         scene.Act(Command.More); Finish(s);
-        var area = scene.PopupSurface;
+        area = scene.PopupSurface;
         Expect(scene.DockSlots[overflow] == items[0] && scene.Hit(new(area.Left + 57, area.Top + 108)) == Command.App,
             "More missed the first hidden application after reordering.");
         scene.Arrangement.Reset();
+        Expect(scene.Arrangement.Move(items, items[overflow + 1], items[overflow], true), "Group overflow apps.");
+        scene.SetApps(items, new());
+        Expect(scene.GetApp(scene.Hit(new(area.Left + 57, area.Top + 108))) is { Members.Length: 2 },
+            "Overflow split a group or lost its command.");
+        scene.Arrangement.Reset();
+        scene.SetApps(apps, new());
+        Expect(!scene.HasPanel && scene.IconCommand(0) == Command.DockPower, "Stale overflow after Dock shrank.");
+        scene.SetApps(items, new());
         scene.Act(Command.Settings);
         scene.SetApps(apps, new());
         Expect(s.Selected == s.SettingsIndex, "Settings anchor not updated.");
@@ -278,7 +291,10 @@ internal static class PreviewChecks
         Save("controls");
         scene.Act(Command.Clock);
         Save("calendar");
-        scene.Act(Command.Icons);
-        Save("launcher");
+        using var dockPower = PowerMenu.Build(1.25f, null, _ => { }, PowerActions.Available);
+        dockPower.Origin(new Rectangle(0, 44, 1440, 680), new Point(330, 700));
+        using var framePower = new Bitmap(dockPower.Width, dockPower.Height, Glass.Argb);
+        dockPower.DrawToBitmap(framePower, dockPower.ClientRectangle);
+        framePower.Save(Path.Combine(folder, "dock-power.png"), ImageFormat.Png);
     }
 }

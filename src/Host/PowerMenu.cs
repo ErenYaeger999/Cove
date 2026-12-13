@@ -17,13 +17,16 @@ internal static class PowerMenu
         new(PowerAction.ShutDown, "关机…", "\uE7E8")
     ];
 
-    internal static DockContextMenu Build(float scale, Action<Command> open, Action<PowerAction> request,
+    internal static DockContextMenu Build(float scale, Action<Command>? open, Action<PowerAction> request,
         Func<PowerAction, bool> available)
     {
         var menu = new DockContextMenu(scale);
-        menu.AddAction("桌面设置", "\uE713", () => open(Command.Settings));
-        menu.AddAction("关于 Cove", "\uE946", () => open(Command.About));
-        menu.Divider();
+        if (open != null)
+        {
+            menu.AddAction("桌面设置", "\uE713", () => open(Command.Settings));
+            menu.AddAction("关于 Cove", "\uE946", () => open(Command.About));
+            menu.Divider();
+        }
         foreach (var entry in entries)
         {
             if (entry.Action == PowerAction.Sleep) menu.Divider();
@@ -54,6 +57,20 @@ internal static class PowerMenu
 
 internal sealed partial class PreviewWindow
 {
+    private void ShowDockPower(bool keyboard = false)
+    {
+        if (session == null || inDialog || dockMenu != null || GameActive) return;
+        if (scene.HasPanel && scene.State.Reveal.Target == 1) Run(Command.Close);
+        var tile = scene.State.Tile(0);
+        var anchor = PointToScreen(new Point((int)Math.Round((tile.X + tile.Width / 2) * scene.Scale),
+            (int)Math.Floor(Math.Min(scene.State.Dock.Top, tile.Top) * scene.Scale)));
+        var menu = PowerMenu.Build(scene.Scale, null, session.RequestPower, PowerActions.Available);
+        scene.State.Leave();
+        Invalidate(scene.DockDirty);
+        ShowMenu(menu, PointToClient(menu.Origin(Screen.FromPoint(anchor).WorkingArea, anchor)));
+        if (keyboard) menu.Items.Cast<ToolStripItem>().FirstOrDefault(item => item.CanSelect)?.Select();
+    }
+
     private void ShowCoveMenu()
     {
         if (session == null || inDialog || dockMenu != null) return;

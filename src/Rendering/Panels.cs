@@ -36,10 +36,9 @@ internal sealed partial class Scene
         if (command >= Command.Icons)
         {
             int i = command - Command.Icons;
-            if (i is < 0 or > 8) return;
+            if (i is < 1 or > 8) return;
             switch (i)
             {
-                case 0: appPage = 0; State.Show(Pane.Apps, 0); refresh = true; break;
                 case 6: State.Show(Pane.Calendar, 6); break;
                 default: running.Add(i); State.Show(Pane.Info, i); break;
             }
@@ -67,11 +66,13 @@ internal sealed partial class Scene
                     refresh = true;
                     break;
                 case Command.More:
-                    appPage = FirstOverflowPage();
-                    if (State.Panel != Pane.Apps || State.Reveal.Target == 0) State.Show(Pane.Apps, 0);
+                    if (!Overflow) return;
+                    appPage = 0;
+                    if (State.Panel != Pane.MoreApps || State.Reveal.Target == 0) State.Show(Pane.MoreApps, State.Count - 3);
                     refresh = true;
                     break;
                 case Command.Next or Command.Previous:
+                    if (State.Panel != Pane.MoreApps || State.Reveal.Target == 0) return;
                     appPage = Math.Clamp(appPage + (command == Command.Next ? 1 : -1), 0, PageCount - 1);
                     refresh = true;
                     break;
@@ -190,8 +191,8 @@ internal sealed partial class Scene
     {
         if (!dockChanged && panel != null && builtPane == pane && builtIndex == index) return;
         // Desktop glass follows the live backdrop. A change in Dock geometry
-        // only moves the cached panel and its local hit map, except in the launcher.
-        bool relocate = dockChanged && Options.Desktop && pane != Pane.Apps && builtPane == pane && panel != null;
+        // only moves the cached panel and its local hit map, except for overflow.
+        bool relocate = dockChanged && Options.Desktop && pane != Pane.MoreApps && builtPane == pane && panel != null;
         builtPane = pane;
         builtIndex = index;
         const float w = 362;
@@ -200,7 +201,7 @@ internal sealed partial class Scene
             _ when IsSettings(pane) => 402,
             Pane.Controls => 444,
             Pane.Tray => TrayPanelHeight,
-            Pane.Apps => 326,
+            Pane.MoreApps => 326,
             Pane.Calendar => 350,
             Pane.Info => 204,
             _ => 310
@@ -291,7 +292,7 @@ internal sealed partial class Scene
         {
             string title = pane switch
             {
-                Pane.Apps => "启动台",
+                Pane.MoreApps => "更多应用",
                 Pane.Controls => "快捷设置",
                 Pane.Tray => "后台应用",
                 Pane.Calendar => DateTime.Today.ToString("yyyy 年 M 月"),
@@ -386,17 +387,7 @@ internal sealed partial class Scene
                 break;
             case Pane.Controls: DrawControls(g); break;
             case Pane.Tray: DrawTray(g); break;
-            case Pane.Apps:
-                if (live) { DrawLauncher(g); break; }
-                for (int i = 1; i <= 8; i++)
-                {
-                    int col = (i - 1) % 4, row = (i - 1) / 4;
-                    float xx = 57 + col * 82.5f, yy = 110 + row * 119;
-                    g.DrawImage(icons[i], new RectangleF(xx - 27, yy - 27, 54, 54));
-                    Text(g, Interaction.Labels[i], xx, yy + 46, 13.5f, Ink, false, StringAlignment.Center);
-                    buttons.Add((new(xx - 37, yy - 40, 74, 100), Command.Icons + i));
-                }
-                break;
+            case Pane.MoreApps: DrawOverflow(g); break;
             case Pane.Calendar:
                 DateTime now = DateTime.Today;
                 var month = new DateTime(now.Year, now.Month, 1);

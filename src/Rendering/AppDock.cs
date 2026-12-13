@@ -15,19 +15,9 @@ internal sealed partial class Scene
     internal int ResolvedIcons => appIcons.Count;
     private bool live;
     private int appPage;
-    private int PageCount => Math.Max(1, (Apps.Length + 7) / 8);
+    private int PageCount => Math.Max(1, (DockSlots.Length - VisibleApps + 7) / 8);
     private bool Overflow => live && DockSlots.Length + 3 > State.Count;
     private int VisibleApps => State.Count - (Overflow ? 4 : 3);
-
-    // A folder takes one Dock slot, but each of its members has its own
-    // launcher entry. Sorting the Dock also leaves the launcher order intact.
-    private int FirstOverflowPage()
-    {
-        if (!Overflow) return 0;
-        var slot = DockSlots[VisibleApps];
-        var first = slot.IsGroup ? slot.Members[0] : slot;
-        return Math.Max(0, Array.IndexOf(Apps, first)) / 8;
-    }
 
     internal bool DockMenuAt(Point pixel) => DockReveal.Value == 1 &&
         (DockSurface.Contains(pixel) || State.IndexAt(pixel.X / Scale, pixel.Y / Scale) >= 0);
@@ -44,11 +34,9 @@ internal sealed partial class Scene
                 stale.Dispose();
         foreach (var (key, image) in images) appIcons[key] = image;
         Apps = apps;
-        // The launcher remains flat, independent of the user's local Dock folders.
         DockSlots = Arrangement.Project(apps);
         slotCommands = DockSlots.Select((a, i) => Command.App + (a.IsGroup ? apps.Length + i : indices[a.Key])).ToArray();
         Attention.RemoveWhere(hwnd => !apps.Any(a => a.Windows.Any(w => w.Handle == hwnd && !w.Active)));
-        appPage = Math.Min(appPage, PageCount - 1);
         if (Wall == null) return default;
         var oldDock = DockDirty;
         int count = State.Count;
@@ -67,11 +55,11 @@ internal sealed partial class Scene
             }
         }
         var panelDamage = Rectangle.Empty;
-        if (builtPane == Pane.Apps || (moved && !FromTop))
+        if (builtPane == Pane.MoreApps || (moved && !FromTop))
         {
+            if (HasPanel || (builtPane == Pane.MoreApps && panel != null)) panelDamage = PanelDirty;
             if (HasPanel)
             {
-                panelDamage = PanelDirty;
                 PreparePanel(State.Panel, State.Selected, dockChanged: true);
                 panelDamage = Rectangle.Union(panelDamage, PanelDirty);
             }
@@ -82,12 +70,21 @@ internal sealed partial class Scene
 
     private void LayoutApps()
     {
-        if (live) State.SetCount(Math.Min(DockSlots.Length + 3, State.MaxSlots));
+        if (!live) return;
+        State.SetCount(Math.Min(DockSlots.Length + 3, State.MaxSlots));
+        appPage = Math.Min(appPage, PageCount - 1);
+        if (!Overflow && State.Panel == Pane.MoreApps)
+        {
+            State.Show(Pane.None);
+            State.Reveal.Snap();
+            State.Advance(0);
+        }
     }
     internal Command IconCommand(int index)
     {
         if (index < 0 || index >= State.Count) return Command.None;
-        if (!live || index == 0) return Command.Icons + index;
+        if (index == 0) return Command.DockPower;
+        if (!live) return Command.Icons + index;
         if (index == State.SettingsIndex) return Command.Settings;
         if (index == State.Count - 1) return Command.Bin;
         return index <= VisibleApps ? slotCommands[index - 1] : Command.More;
@@ -211,13 +208,13 @@ internal sealed partial class Scene
         }
     }
 
-    private void DrawLauncher(Graphics g)
+    private void DrawOverflow(Graphics g)
     {
-        int first = appPage * 8;
-        if (Apps.Length == 0) Text(g, "暂无可显示的应用", 181, 174, 15, Muted, false, StringAlignment.Center);
-        for (int i = 0; i < 8 && first + i < Apps.Length; i++)
+        // Continue where the Dock ended, in the same order and with groups intact.
+        int first = VisibleApps + appPage * 8;
+        for (int i = 0; i < 8 && first + i < DockSlots.Length; i++)
         {
-            var app = Apps[first + i];
+            var app = DockSlots[first + i];
             float x = 57 + i % 4 * 82.5f, y = 108 + i / 4 * 105;
             DrawApp(g, app, new(x - 24, y - 24, 48, 48));
             string title = app.Name switch
@@ -240,7 +237,7 @@ internal sealed partial class Scene
             using var font = new Font("Microsoft YaHei UI", 12.5f, GraphicsUnit.Pixel);
             using var ink = new SolidBrush(Ink);
             g.DrawString(title, font, ink, new RectangleF(x - 40, y + 29, 80, 29), format);
-            buttons.Add((new(x - 37, y - 34, 74, 96), Command.App + first + i));
+            buttons.Add((new(x - 37, y - 34, 74, 96), slotCommands[first + i]));
         }
         if (PageCount <= 1) return;
         Text(g, $"{appPage + 1}  /  {PageCount}", 181, 299, 13, Muted, false, StringAlignment.Center);

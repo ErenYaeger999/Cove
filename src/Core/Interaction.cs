@@ -58,7 +58,7 @@ internal sealed class PanelMotion
 }
 
 internal enum Finish { Clear, Frost, Solid }
-internal enum Pane { None, About, Appearance, Wallpaper, Apps, Calendar, Info, Controls, Desktop, Tray, Updates, Gestures }
+internal enum Pane { None, About, Appearance, Wallpaper, MoreApps, Calendar, Info, Controls, Desktop, Tray, Updates, Gestures }
 internal enum Command
 {
     None, Close, About, Settings, Appearance, Wallpaper, Open, Follow, Personalize,
@@ -66,14 +66,14 @@ internal enum Command
     Input, Power, Volume, Network, Clock, Media, SystemInput, SystemPower, SystemVolume, SystemNetwork,
     Quiet, Louder, Mute, Previous, Next, More, Bin, Desktop, DesktopMode, DockAutoHide, AllScreens,
     StartOnLogin, TaskbarHide, Exit, Tray, TrayPrevious, TrayNext,
-    Updates, AutoCheck, CheckNow, OpenRelease, Gestures, ClickToShowDesktop, TaskViewHotCorner,
+    Updates, AutoCheck, CheckNow, OpenRelease, Gestures, ClickToShowDesktop, TaskViewHotCorner, DockPower,
     Icons = 100, TrayIcon = 200, TrayPin = 400, App = 1000
 }
 
 internal sealed class Interaction
 {
     public static readonly string[] Labels =
-        ["启动台", "文件", "浏览器", "照片", "音乐", "终端", "日历", "设置", "回收站"];
+        ["电源与锁屏", "文件", "浏览器", "照片", "音乐", "终端", "日历", "设置", "回收站"];
     public int Count { get; private set; } = 9;
     public int SettingsIndex => Count - 2;
     public int MaxSlots => Math.Max(6, (int)(((Width - 54) / .72f - 56) / 64));
@@ -82,6 +82,7 @@ internal sealed class Interaction
         if (Count == count) return;
         Count = count;
         if (Panel is Pane.Appearance or Pane.Wallpaper or Pane.Desktop or Pane.Gestures or Pane.Updates) Selected = SettingsIndex;
+        if (Panel == Pane.MoreApps) Selected = Count - 3;
         Leave();
         Strength.Snap();
     }

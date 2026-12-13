@@ -39,7 +39,7 @@ internal sealed partial class Scene : IDisposable
         iconDate = DateTime.Today;
         icons[6].Dispose();
         icons[6] = Artwork.Make(6, 160);
-        if (builtPane is Pane.Calendar or Pane.Apps) ResetPanel();
+        if (builtPane == Pane.Calendar) ResetPanel();
         return true;
     }
     private bool darkLeft, darkRight;

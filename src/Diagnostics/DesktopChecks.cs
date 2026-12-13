@@ -85,6 +85,14 @@ internal static class DesktopChecks
         bool Game(string? exe = null, string name = "", bool registered = false, bool full = true,
             bool foreground = true, bool exclusive = false) =>
             GameDetector.Matches(exe, name, registered, full, foreground, exclusive);
+        Check(!Game(@"D:\League\LeagueClientUx.exe", "RCLIENT", registered: true, full: false) &&
+            !Game(name: "RCLIENT", registered: true) &&
+            !Game(@"D:\League\LEAGUECLIENTUX.EXE", registered: true, full: false) &&
+            !Game(@"D:\RiotClientServices.exe", registered: true) &&
+            !Game(@"D:\WeGame.exe", registered: true), "game launcher suppressed the desktop");
+        Check(Game(@"D:\League\Game\League of Legends.exe", "RiotWindowClass", registered: true) &&
+            Game(name: "RiotWindowClass", full: false) &&
+            !Game(name: "RiotWindowClass", full: false, foreground: false), "League match detection");
         Check(Game(registered: true, full: false) && !Game(registered: true, full: false, foreground: false),
             "windowed game must yield when another app takes focus");
         Check(Game(registered: true, foreground: false) && !Game(exclusive: true, foreground: false),
@@ -116,7 +124,7 @@ internal static class DesktopChecks
         var logo = new Point(42, 15);
         using var image = scene.Snapshot();
         using var graphics = Graphics.FromImage(image);
-        Check(scene.Hit(icon) == Command.Icons && scene.Hit(logo) == Command.About, "initial game test targets");
+        Check(scene.Hit(icon) == Command.DockPower && scene.Hit(logo) == Command.About, "initial game test targets");
         scene.Act(Command.Network);
         scene.GameActive = true;
         scene.Paint(graphics, new Rectangle(Point.Empty, image.Size));
@@ -128,7 +136,7 @@ internal static class DesktopChecks
         scene.Act(Command.Close);
         scene.GameActive = false;
         scene.Paint(graphics, new Rectangle(Point.Empty, image.Size));
-        Check(scene.HeaderVisible && scene.Options == prefs && scene.Hit(icon) == Command.Icons &&
+        Check(scene.HeaderVisible && scene.Options == prefs && scene.Hit(icon) == Command.DockPower &&
             image.GetPixel(logo.X, logo.Y).A != 0 && image.GetPixel(600, 725).A != 0, "game exit lost desktop");
         scene.ApplyOptions(prefs with { MenuBar = false });
         scene.GameActive = true;

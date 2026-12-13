@@ -50,7 +50,13 @@ internal sealed class GameDetector
         bool foreground, bool exclusive)
     {
         if (!foreground && !fullscreen) return false;
-        if (registered) return true;
+        // Game Bar records both the League lobby and the actual match. The
+        // window class also works when Windows withholds the process path.
+        if (className.Equals("RCLIENT", StringComparison.OrdinalIgnoreCase) ||
+            Path.GetFileName(path)?.ToLowerInvariant() is "leagueclient.exe" or "leagueclientux.exe" or
+                "leagueclientuxrender.exe" or "riotclientservices.exe" or "riotclientux.exe" or
+                "riotclientuxrender.exe" or "wegame.exe") return false;
+        if (registered || className == "RiotWindowClass") return true;
         // Don't mistake an ordinary maximized app, browser F11 or a video
         // player for a game. The system's exclusive D3D state is machine-wide.
         if (!fullscreen) return false;

@@ -57,7 +57,7 @@ Windows Forms 提供窗口和消息泵，WPF 的图像接口负责调用 WIC，�
 
 [LoginStartup](../src/Platform/LoginStartup.cs) 将 `Cove.exe --startup` 注册为当前用户启动文件夹中的 `Cove.lnk`。升级时检查路径、参数、已有偏好和 Windows 禁用记录，确认快捷方式可读后才移除对应的旧 Run 项。用户从外部删除了启动项时，仅凭 JSON 不会重建。卸载时校验目标路径和参数，保留其他副本的快捷方式。登录启动时 [LoginReadiness](../src/Host/LoginReadiness.cs) 最多等待 Explorer 15 秒。超时仍尝试显示界面。`startup.log` 仅记录时间、启动阶段及异常类型和错误码，超过 16 KiB 后重新写入。
 
-[PowerMenu](../src/Host/PowerMenu.cs) 在顶栏、Dock 右键及托盘菜单共享操作。打开菜单和执行请求时均查询电源能力。现代待机可提供睡眠，休眠需要 S4 和完整休眠文件。[SessionPower](../src/Host/SessionPower.cs) 合并并发请求，注销、重启和关机默认取消，确认后由 [PowerActions](../src/Platform/PowerActions.cs) 在后台向 Windows 提交请求。按需临时启用已有的关机权限，不强制关闭应用。休眠和睡眠调用可能在唤醒时返回。
+[PowerMenu](../src/Host/PowerMenu.cs) 在顶栏、Dock 和托盘菜单共享操作。Dock 最左侧 Windows 图标直接显示六项电源与会话命令，菜单锚定在图标上方。打开菜单和执行请求时均查询电源能力。现代待机可提供睡眠，休眠需要 S4 和完整休眠文件。[SessionPower](../src/Host/SessionPower.cs) 合并并发请求，注销、重启和关机默认取消，确认后由 [PowerActions](../src/Platform/PowerActions.cs) 在后台向 Windows 提交请求。按需临时启用已有的关机权限，不强制关闭应用。休眠和睡眠调用可能在唤醒时返回。
 
 [DesktopLayout](../src/Host/DesktopLayout.cs) 按物理屏幕坐标持有 [EdgeReservations](../src/Platform/EdgeReservations.cs)。启用的顶栏与常显 Dock 各用一个不显示、不激活的 AppBar 窗口，分别注册、查询、按目标厚度预留，收到位置变化通知后合并处理。顶栏为 35 DIP。底部为 76 DIP × 密度上限，加上方 4 DIP 和下方 6 DIP。动态图标数量、放大及弹窗不改变工作区。Explorer 重启后重新注册，取消常显、切换预览或退出时释放相应占位。绘制范围按系统工作区加回 Cove 预留条带计算。接管前测量当前屏幕的原生任务栏，仅在它与系统扣除的底边一致时复用对应高度。隐藏成功后才向屏幕底边扩展画布，其他工具栏的空间仍保留。
 
@@ -65,7 +65,7 @@ Windows Forms 提供窗口和消息泵，WPF 的图像接口负责调用 WIC，�
 
 [DesktopWindow](../src/Host/DesktopWindow.cs) 每屏定时检查前台窗口，常态间隔 550 ms，全屏或游戏时为 900 ms。开启自动隐藏后每 65 ms 检查指针，前台几何单独限频。指针在工作区下沿停留至少 90 ms 后唤出 Dock，离开后留出 390 ms。操作面板、预览卡片或拖动时保持展开。普通应用全屏仅收起所在屏的 Dock，顶栏由「显示顶部状态栏」控制。切换全屏时只尝试一次不抢焦点的置顶，不持续争抢层级。
 
-[GameDetector](../src/Platform/GameDetector.cs) 只检查每个屏幕当前可见的应用。在后台只读查询当前用户的 `GameConfigStore`，按完整可执行文件路径匹配，按需刷新，至少间隔 30 秒。窗口化游戏只影响前台窗口主要所在的屏幕。全屏时额外检查 Unity、Unreal 窗口类和常见游戏安装路径。只有前台应用覆盖整屏时才使用 Windows 的独占 Direct3D 信号。此识别依赖系统记录及经验规则，可能误判或遗漏。
+[GameDetector](../src/Platform/GameDetector.cs) 只检查每个屏幕当前可见的应用。在后台只读查询当前用户的 `GameConfigStore`，按完整可执行文件路径匹配，按需刷新，至少间隔 30 秒。英雄联盟客户端窗口类（RCLIENT）以及已知的大厅、登录器进程优先排除，实际对局窗口类（RiotWindowClass）可在无法读取进程路径时独立识别。窗口化游戏只影响前台窗口主要所在的屏幕。全屏时额外检查 Unity、Unreal 窗口类和常见游戏安装路径。只有前台应用覆盖整屏时才使用 Windows 的独占 Direct3D 信号。此识别依赖系统记录及经验规则，可能误判或遗漏。
 
 进入游戏时收起面板和预览，隐藏背景，释放顶栏窗口，向交互层提交一帧全透明图像并取消置顶。游戏期间跳过后续图像提交，不修改用户的显示偏好和 AppBar 占位。切回时重绘整屏，恢复置顶，保持原有焦点。
 
@@ -110,7 +110,7 @@ Windows Forms 提供窗口和消息泵，WPF 的图像接口负责调用 WIC，�
 3. [DockModel](../src/Core/DockModel.cs) 按启动入口去重固定项，保留同一标识下的不同快捷方式。每个窗口仅归入一组，优先匹配应用标识，再参考路径、资源管理器特例和是否带参数。身份相同的多个配置未必能准确区分。其余窗口依次用应用标识、路径、窗口句柄分组，沿用已有组的相对顺序，焦点切换不会主动重排。
 4. [DesktopActions](../src/Host/DesktopActions.cs) 将前台变化、最小化、创建、销毁和显隐等 WinEvent 合并到 100 ms 的一次性定时器，再请求后台重新枚举窗口。纯焦点变化也走这条路径。[PinEvents](../src/Platform/PinEvents.cs) 用注册表异步通知跟踪值变化，每次通知后重新注册。[DesktopFeed](../src/Platform/DesktopFeed.cs) 同时监听快捷方式目录。两类固定项通知均会请求重读固定项和窗口，通知不可用时可按 F5 手动刷新。
 5. 后台 STA 线程等待事件，合并积压请求，普通窗口刷新复用固定项。新出现的分组或固定项数据发生变化时才提取图标，经 `BeginInvoke` 交给场景。退出时先停止接收回调、注销窗口与固定项订阅，再唤醒后台线程退出。
-6. [DockArrangement](../src/Core/DockArrangement.cs) 将原始应用列表映射为可排序与合并的程序坞槽位。当前不可用的成员不占位，组内只剩一个成员时直接显示它。多屏共享排列，在同一 UI 线程刷新。启动台仍按原始列表分页。
+6. [DockArrangement](../src/Core/DockArrangement.cs) 将原始应用列表映射为可排序与合并的程序坞槽位。当前不可用的成员不占位，组内只剩一个成员时直接显示它。多屏共享排列，在同一 UI 线程刷新。「更多应用」按同一顺序从首个未显示的槽位开始分页，保留应用组。
 
 ### 程序坞操作
 
@@ -162,7 +162,7 @@ Windows Forms 提供窗口和消息泵，WPF 的图像接口负责调用 WIC，�
 
 - [WallpaperSession](../src/Platform/WallpaperSession.cs) 管理每个窗口当前选图，桌面会话负责保存选择。系统模式依次尝试系统 API、当前用户桌面设置和 Windows 缓存。手动选图失败保留原图，启动时无法加载已保存图片则尝试系统背景，仍不可用时使用中性底。系统壁纸通知经 160 ms 合并，未监控目录。
 - [Wallpaper](../src/Platform/Wallpaper.cs) 按内容识别 JPEG、PNG、BMP，处理 EXIF 方向及透明像素，解码后释放源文件流。预览按窗口比例居中填充，独立模式先按显示器全屏尺寸填充，再裁出工作区。各屏使用同一张静态图。解码后的工作区尺寸和所有像素均一致时，窗口共享只读壁纸位图，最后一个窗口释放时才销毁。透明合成表面和材质缓存仍按屏独立。独立多屏背景、动态壁纸、系统拼贴和跨屏拉伸暂未复刻。
-- [Scene](../src/Rendering/Scene.cs) 接管背景位图并释放旧图。内置图标使用 160 像素方图，日期变化时更新日历图标并丢弃日历或启动台面板缓存。首次绘制 Dock 时生成底板和阴影，随后在缓存上叠加指针高光，再绘制图标和运行标记。
+- [Scene](../src/Rendering/Scene.cs) 接管背景位图并释放旧图。内置图标使用 160 像素方图，日期变化时更新日历图标并丢弃日历面板缓存。首次绘制 Dock 时生成底板和阴影，随后在缓存上叠加指针高光，再绘制图标和运行标记。
 - [AppArtwork](../src/Platform/AppArtwork.cs) 优先从 AppsFolder、可执行文件和快捷方式提取图标，保留透明通道，按需裁掉过大的透明边界。失败时尝试窗口图标，仍不可用则显示名称首字符。[AppDock](../src/Rendering/AppDock.cs) 按分组键缓存 96 像素方图，替换或移除时释放旧图。
 
 ## 玻璃渲染路径
@@ -194,7 +194,7 @@ Windows Forms 提供窗口和消息泵，WPF 的图像接口负责调用 WIC，�
 | `plate` | Dock 玻璃与阴影 | 材质、密度、图标槽位数或背景位图变化，包括窗口尺寸稳定后重新解码 |
 | `settingsGlass` | 五个设置标签共享的空白玻璃和阴影，绘制控件前复制 | 同底板。切换标签复用这层 |
 | `controlsGlass` | 快捷设置的玻璃、阴影及液态模式下七块控件的二次折射。状态变化时复制底图重画内容 | 同底板。面板高固定为 444 DIP，设备可用性变化无需重新折射 |
-| `panel` | 只保留最近一张带内容和阴影的面板 | 面板类型或关联图标改变、内容或相关日期更新、启动台翻页与应用列表更新，或材质缓存失效 |
+| `panel` | 只保留最近一张带内容和阴影的面板 | 面板类型或关联图标改变、内容或相关日期更新、「更多应用」翻页与应用列表更新，或材质缓存失效 |
 
 生成液态快捷设置底图时，`RefractInset` 从同一份未改动的面板副本采样。二次折射和指针高光共用 [ControlRows](../src/Rendering/ControlCenter.cs) 给出的四块磁贴及声音、亮度、媒体卡片边界。设置背景时已有面板就准备当前页，否则预先生成设置页。
 

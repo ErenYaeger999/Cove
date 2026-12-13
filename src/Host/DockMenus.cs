@@ -11,7 +11,7 @@ internal sealed partial class PreviewWindow
         float scale = scene.Scale;
         int index = state.IndexAt(at.X / scale, at.Y / scale);
         if (index <= 0 || scene.GetApp(scene.IconCommand(index))?.Key != app.Key)
-            return PointToScreen(at); // Launcher, outside the Dock.
+            return PointToScreen(at); // Overflow panel, outside the Dock.
         var tile = state.Tile(index);
         return PointToScreen(new Point((int)Math.Round((tile.Left + tile.Width / 2) * scale),
             (int)Math.Floor(Math.Min(state.Dock.Top - 6 * state.Density, tile.Top) * scale)));

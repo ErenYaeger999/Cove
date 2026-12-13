@@ -284,6 +284,11 @@ internal sealed partial class PreviewWindow : Form
         if (!SameTarget(pressedButton, e.Button, pressedPane, ClickPane(e.Location), pressedCommand, hit) ||
             pressedApp != scene.GetApp(hit)?.Key) return;
         if (HandleTrayClick(e) || HandleDockClick(e)) return;
+        if (hit == Command.DockPower && e.Button is MouseButtons.Left or MouseButtons.Right)
+        {
+            ShowDockPower();
+            return;
+        }
         if (hit == Command.About && session != null && e.Button is MouseButtons.Left or MouseButtons.Right)
         {
             ShowCoveMenu();
@@ -342,6 +347,7 @@ internal sealed partial class PreviewWindow : Form
     private void Run(Command cmd)
     {
         if (cmd == Command.None) return;
+        if (cmd == Command.DockPower) { ShowDockPower(keyboard: true); return; }
         if (cmd == Command.Tray) session?.SystemTray?.Refresh();
         if (scene.TrayTarget(cmd) is { } item)
         {
@@ -435,6 +441,7 @@ internal sealed partial class PreviewWindow : Form
                     ShowTrayMenu(tray, item, PointToScreen(item == null ? scene.PopupSurface.Location :
                         scene.TrayAnchor(scene.Focused)), keyboard: true);
                 }
+                else if (!scene.HasPanel && nav == 0) ShowDockPower(keyboard: true);
                 else if (!scene.HasPanel && nav >= 0 && scene.GetApp(scene.IconCommand(nav)) is { } app)
                     ShowAppMenu(app, new Point((int)(scene.State.Center(nav) * scene.Scale),
                         (int)(scene.State.DockY * scene.Scale)), keyboard: true);

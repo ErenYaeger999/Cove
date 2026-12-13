@@ -24,7 +24,7 @@ internal static class DockChecks
         Expect(order.Move(apps, apps[0], apps[2], false), "Cannot move a Dock slot.");
         scene.SetApps(apps, []);
         Expect(scene.GetApp(scene.IconCommand(3)) == apps[0] && scene.GetApp(Command.App) == apps[0],
-            "Dock order changed the launcher's application identity.");
+            "Dock order changed application identity.");
         Expect(order.Move(apps, apps[1], apps[2], true), "Cannot group Dock slots.");
         scene.SetApps(apps, []);
         var group = scene.GetApp(scene.IconCommand(1))!;
