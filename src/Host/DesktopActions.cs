@@ -19,6 +19,11 @@ internal sealed partial class PreviewWindow
     private bool draggingVolume;
     private volatile bool stopping;
 
+    internal void QueueShellChange()
+    {
+        if (!stopping && !Suspended && !changes.Enabled) changes.Start();
+    }
+
     private void ConnectShell()
     {
         if (probe == null) ConnectDock();
@@ -32,10 +37,7 @@ internal sealed partial class PreviewWindow
         statusPoll.Tick += (_, _) => RefreshStatus();
         status = new SystemStatus(QueueStatus);
         feed = new DesktopFeed(ReceiveApps);
-        windows = new WindowEvents(() =>
-        {
-            if (!stopping && !Suspended && !changes.Enabled) changes.Start();
-        });
+        windows = new WindowEvents(QueueShellChange);
         pinEvents = new PinEvents(() => feed?.Request(true));
         RefreshStatus();
     }

@@ -27,6 +27,12 @@ internal sealed partial class DesktopSession
         edges.Clear();
     }
 
+    private void FullScreenChanged()
+    {
+        if (rebuilding || exiting) return;
+        foreach (var window in windows) window.QueueShellChange();
+    }
+
     // Shell work areas already exclude our appbars. Add back just our own
     // strips so changing icon size cannot move the whole scene up a second time.
     internal static Rectangle IncludeEdges(Rectangle work, Rectangle top, Rectangle bottom) =>
@@ -57,7 +63,7 @@ internal sealed partial class DesktopSession
         {
             var (rect, monitor) = target;
             if (!edges.TryGetValue(target, out var bars))
-                edges[target] = bars = new EdgeReservations(rect, CheckDisplays);
+                edges[target] = bars = new EdgeReservations(rect, CheckDisplays, FullScreenChanged);
             if (GetDpiForMonitor(monitor, 0, out uint dpi, out _) != 0 || dpi == 0) dpi = 96;
             float scale = Scene.FitScale(rect.Size, dpi / 96f);
             int Pixels(float dip) => (int)Math.Ceiling(dip * scale);

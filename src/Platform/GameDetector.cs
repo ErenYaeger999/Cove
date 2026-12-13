@@ -50,10 +50,11 @@ internal sealed class GameDetector
         bool foreground, bool exclusive)
     {
         if (!foreground && !fullscreen) return false;
+        string? exe = Path.GetFileName(path)?.ToLowerInvariant();
         // Game Bar records both the League lobby and the actual match. The
         // window class also works when Windows withholds the process path.
         if (className.Equals("RCLIENT", StringComparison.OrdinalIgnoreCase) ||
-            Path.GetFileName(path)?.ToLowerInvariant() is "leagueclient.exe" or "leagueclientux.exe" or
+            exe is "leagueclient.exe" or "leagueclientux.exe" or
                 "leagueclientuxrender.exe" or "riotclientservices.exe" or "riotclientux.exe" or
                 "riotclientuxrender.exe" or "wegame.exe") return false;
         if (registered || className == "RiotWindowClass") return true;
@@ -62,12 +63,23 @@ internal sealed class GameDetector
         if (!fullscreen) return false;
         if (foreground && exclusive) return true;
         if (className is "UnityWndClass" or "UnrealWindow") return true;
+        // SDL games and emulator render windows often use borderless presentation
+        // without either Game Bar registration or an exclusive Direct3D signal.
+        // Only match the full-screen surface, never a windowed launcher.
+        if (className.Equals("SDL_app", StringComparison.OrdinalIgnoreCase) &&
+            exe is not ("ffplay.exe" or "scrcpy.exe")) return true;
+        if (exe is "ryujinx.exe" or "yuzu.exe" or "suyu.exe" or "cemu.exe" or "dolphin.exe" or
+            "retroarch.exe" or "rpcs3.exe" or "pcsx2-qt.exe" or "duckstation-qt-x64-release.exe" or
+            "ppssppwindows64.exe") return true;
         return path != null && (path.EndsWith("-Win64-Shipping.exe", StringComparison.OrdinalIgnoreCase) ||
             path.Contains(@"\steamapps\common\", StringComparison.OrdinalIgnoreCase) ||
             path.Contains(@"\XboxGames\", StringComparison.OrdinalIgnoreCase));
     }
 
-    internal bool IsGame(nint hwnd, Rectangle display, bool fullscreen, bool foreground)
+    internal static bool KeepFullscreenGame(DesktopVisibility previous, bool fullscreen, bool sameWindow) =>
+        previous is { Game: true, FullScreen: true } && fullscreen && sameWindow;
+
+    internal bool IsGame(nint hwnd, Rectangle display, bool fullscreen, bool foreground, DesktopVisibility previous)
     {
         if (!foreground && !fullscreen) return false;
         long now = Environment.TickCount64;
@@ -79,6 +91,9 @@ internal sealed class GameDetector
         GetWindowThreadProcessId(hwnd, out var pid);
         if (pid == 0 || pid == Environment.ProcessId) return false;
         bool changed = window != hwnd || process != pid;
+        // An exclusive signal can disappear when an overlay or another
+        // monitor takes focus. Never transfer that signal to another window.
+        if (KeepFullscreenGame(previous, fullscreen, !changed)) return true;
         if (changed || now >= refreshIdentity)
         {
             window = hwnd;

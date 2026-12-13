@@ -108,13 +108,18 @@ internal readonly record struct DesktopVisibility(bool FullScreen, bool DockCove
         bool transient = process == Environment.ProcessId || shell.HasValue;
         if (transient && !previous.SuppressDock) return shell ?? previous;
         var frame = transient || IsIconic(hwnd) || !IsWindowVisible(hwnd) ? Rectangle.Empty : Bounds(hwnd);
+        // A transient tool window (e.g. a volume overlay) need not expose
+        // the desktop. Recheck the application underneath it in z-order.
+        if (previous is { Game: true, FullScreen: true } && !frame.IsEmpty && !Covers(display, frame) &&
+            !IsApplicationOn(display, frame, GetWindowLongW(hwnd, -20), false))
+            frame = Rectangle.Empty;
         if (frame.IsEmpty || !display.IntersectsWith(frame))
         {
             (hwnd, frame) = TopApplication(display);
             if (hwnd == 0) return default;
         }
         var visibility = Inspect(hwnd, frame, display, area, dock, headerHeight);
-        return visibility with { Game = games.IsGame(hwnd, display, visibility.FullScreen, hwnd == foreground) };
+        return visibility with { Game = games.IsGame(hwnd, display, visibility.FullScreen, hwnd == foreground, previous) };
     }
 
     private static DesktopVisibility Inspect(nint hwnd, Rectangle frame, Rectangle display, Rectangle area, Rectangle dock, int headerHeight)

@@ -102,9 +102,25 @@ internal static class DesktopChecks
         Check(Game(name: "UnityWndClass") && Game(name: "UnrealWindow") &&
             Game(@"D:\Steam\SteamApps\common\Demo\demo.exe") && Game(@"C:\XboxGames\Demo\Content\Demo.exe") &&
             Game(@"D:\Demo-Win64-Shipping.exe"), "unregistered fullscreen games");
+        var display = new Rectangle(0, 0, 2560, 1440);
+        var emulated = DesktopVisibility.Evaluate(display, display, display, Rectangle.Empty, 44,
+            display, false, 0x96020000);
+        Check(emulated.FullScreen && Game(@"D:\Games\fefw.exe", "SDL_app", full: emulated.FullScreen) &&
+            Game(name: "SDL_app", foreground: false) && !Game(name: "SDL_app", full: false),
+            "borderless SDL game without Game Bar or exclusive Direct3D");
+        Check(Game(@"D:\Apps\Ryujinx.exe", "Avalonia.Window") && Game(@"D:\Apps\Cemu.exe") &&
+            !Game(@"D:\Apps\Cemu.exe", full: false) && !Game(@"D:\Apps\fefw-launcher.exe", full: false) &&
+            !Game(@"D:\Apps\ffplay.exe", "SDL_app") && !Game(@"D:\Apps\scrcpy.exe", "SDL_app"),
+            "emulator menus and SDL utilities must stay separate from gameplay");
+        var playingFull = emulated with { Game = true };
+        Check(GameDetector.KeepFullscreenGame(playingFull, true, true) &&
+            !GameDetector.KeepFullscreenGame(playingFull, true, false) &&
+            !GameDetector.KeepFullscreenGame(playingFull, false, true) &&
+            !GameDetector.KeepFullscreenGame(emulated, true, true),
+            "exclusive game lost through transient focus or retained beyond its window");
         Check(!Game(@"D:\Steam\steam.exe") && !Game(@"D:\SteamApps\common\Editor\tool.exe", full: false) &&
             !Game(@"C:\Video\player.exe") && !Game(@"C:\Browser\chrome.exe", "Chrome_WidgetWin_1") && !Game(),
-            "fullscreen alone must not hide the header");
+            "ordinary full-screen apps retain the header");
 
         var active = new DesktopVisibility(false, false, false, Game: true);
         var trigger = new DockRevealTrigger();
@@ -133,6 +149,9 @@ internal static class DesktopChecks
             image.GetPixel(logo.X, logo.Y).A == 0 && image.GetPixel(600, 725).A == 0 &&
             image.GetPixel(scene.PopupSurface.Left + 40, scene.PopupSurface.Top + 40).A == 0,
             "game retained visible pixels or click targets");
+        Check(Enumerable.Range(0, image.Width).All(x =>
+            scene.Hit(new Point(x, 17)) == Command.None && image.GetPixel(x, 17).A == 0),
+            "a header button still intercepts clicks during gameplay");
         scene.Act(Command.Close);
         scene.GameActive = false;
         scene.Paint(graphics, new Rectangle(Point.Empty, image.Size));

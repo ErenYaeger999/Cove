@@ -79,7 +79,9 @@ internal sealed partial class PreviewWindow
 
     internal void OpenFromTray(Command cmd)
     {
-        if (stopping || !Ready || GameActive) return;
+        if (stopping || !Ready) return;
+        if (IsDesktop) EvaluateVisibility();
+        if (GameActive) return;
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         if (!Visible) Show();
         if (IsDesktop)
@@ -279,6 +281,14 @@ internal sealed partial class PreviewWindow
         if (m.Msg == 0x21) // WM_MOUSEACTIVATE
         {
             var p = PointToClient(Cursor.Position);
+            // A full-screen switch can precede the coalesced Shell notification.
+            // Recheck before a stale header hit can activate Cove over the game.
+            if (scene.HeaderDirty.Contains(p)) EvaluateVisibility();
+            if (GameActive)
+            {
+                m.Result = 4; // MA_NOACTIVATEANDEAT
+                return true;
+            }
             var hit = scene.Hit(p);
             bool contextClick = ((m.LParam.ToInt64() >> 16) & 0xffff) == 0x204; // WM_RBUTTONDOWN
             if ((!scene.HasPanel && hit >= Command.App && !contextClick) || (p.Y < scene.HeaderDirty.Bottom && Scene.IsTransport(hit)))

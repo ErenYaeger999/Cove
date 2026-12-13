@@ -10,7 +10,7 @@ internal sealed class EdgeReservations : IDisposable
 {
     private const uint New = 0, Remove = 1, QueryPos = 2, SetPos = 3, WindowPosChanged = 9;
     private const uint TopEdge = 1, BottomEdge = 3;
-    private const int Callback = 0x8000 + 121, StateChanged = 0, PosChanged = 1;
+    private const int Callback = 0x8000 + 121, StateChanged = 0, PosChanged = 1, FullScreenApp = 2;
     private static readonly int TaskbarCreated = RegisterWindowMessageW("TaskbarCreated");
 
     [StructLayout(LayoutKind.Sequential)]
@@ -30,16 +30,17 @@ internal sealed class EdgeReservations : IDisposable
     [DllImport("user32")] private static extern bool MoveWindow(nint window, int x, int y, int width, int height, bool repaint);
 
     private readonly Rectangle display;
-    private readonly Action changed;
+    private readonly Action changed, fullScreenChanged;
     private readonly Edge top, bottom;
     private readonly Timer timer = new();
     private bool disposed, applying, restart, displayChanging;
     private int retries;
 
-    internal EdgeReservations(Rectangle display, Action changed)
+    internal EdgeReservations(Rectangle display, Action changed, Action fullScreenChanged)
     {
         this.display = display;
         this.changed = changed;
+        this.fullScreenChanged = fullScreenChanged;
         top = new Edge(this, TopEdge);
         bottom = new Edge(this, BottomEdge);
         timer.Tick += (_, _) => Apply(true);
@@ -219,7 +220,10 @@ internal sealed class EdgeReservations : IDisposable
                 }
                 else if (registered && m.Msg == Callback)
                 {
-                    if (!owner.applying && (int)m.WParam is StateChanged or PosChanged) owner.Schedule();
+                    // ABN_FULLSCREENAPP is global. Recheck each display's
+                    // window and client area instead of hiding every bar.
+                    if ((int)m.WParam == FullScreenApp) owner.fullScreenChanged();
+                    else if (!owner.applying && (int)m.WParam is StateChanged or PosChanged) owner.Schedule();
                     return;
                 }
                 else if (registered && m.Msg == 0x0047) // WM_WINDOWPOSCHANGED
