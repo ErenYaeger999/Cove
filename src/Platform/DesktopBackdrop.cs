@@ -194,6 +194,7 @@ internal sealed class DesktopBackdrop : NativeWindow, IDisposable
 
     internal void Present(nint foreground, Rectangle area, Scene scene)
     {
+        if (scene.GameActive) { Hide(); return; }
         bool glass = scene.State.Material != Finish.Solid;
         float d = glass ? scene.DockReveal.Value : 0;
         float p = glass && scene.HasPanel ? scene.State.Reveal.Value : 0;

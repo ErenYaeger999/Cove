@@ -3,8 +3,10 @@ using System.Text;
 
 namespace Cove;
 
-internal readonly record struct DesktopVisibility(bool FullScreen, bool DockCovered, bool HeaderCovered)
+internal readonly record struct DesktopVisibility(bool FullScreen, bool DockCovered, bool HeaderCovered, bool Game = false)
 {
+    internal bool SuppressDock => FullScreen || Game;
+
     private const int WindowStyle = -16;
     private const uint Caption = 0x00C00000, ThickFrame = 0x00040000;
     [StructLayout(LayoutKind.Sequential)]
@@ -94,23 +96,25 @@ internal readonly record struct DesktopVisibility(bool FullScreen, bool DockCove
         return hwnd != 0 && Inspect(hwnd, frame, display, display, Rectangle.Empty, 0).FullScreen;
     }
 
-    internal static DesktopVisibility Read(Rectangle display, Rectangle area, Rectangle dock, int headerHeight, DesktopVisibility previous)
+    internal static DesktopVisibility Read(Rectangle display, Rectangle area, Rectangle dock, int headerHeight,
+        DesktopVisibility previous, GameDetector games)
     {
-        nint hwnd = GetForegroundWindow();
+        nint hwnd = GetForegroundWindow(), foreground = hwnd;
         if (hwnd == 0) return previous;
         GetWindowThreadProcessId(hwnd, out var process);
         var name = new StringBuilder(64);
         GetClassName(hwnd, name, name.Capacity);
         var shell = ShellVisibility(name.ToString(), previous);
         bool transient = process == Environment.ProcessId || shell.HasValue;
-        if (transient && !previous.FullScreen) return shell ?? previous;
+        if (transient && !previous.SuppressDock) return shell ?? previous;
         var frame = transient || IsIconic(hwnd) || !IsWindowVisible(hwnd) ? Rectangle.Empty : Bounds(hwnd);
         if (frame.IsEmpty || !display.IntersectsWith(frame))
         {
             (hwnd, frame) = TopApplication(display);
             if (hwnd == 0) return default;
         }
-        return Inspect(hwnd, frame, display, area, dock, headerHeight);
+        var visibility = Inspect(hwnd, frame, display, area, dock, headerHeight);
+        return visibility with { Game = games.IsGame(hwnd, display, visibility.FullScreen, hwnd == foreground) };
     }
 
     private static DesktopVisibility Inspect(nint hwnd, Rectangle frame, Rectangle display, Rectangle area, Rectangle dock, int headerHeight)

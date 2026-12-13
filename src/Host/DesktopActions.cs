@@ -96,7 +96,7 @@ internal sealed partial class PreviewWindow
     private void RefreshStatus()
     {
         if (stopping || status == null || Suspended || !Ready) return;
-        if (!scene.State.MenuBar && scene.State.Panel != Pane.Controls) return;
+        if (!scene.HeaderVisible && scene.State.Panel != Pane.Controls) return;
         // Equal volume and mute values do not imply an unchanged device.
         if (quick is { } active && ControlsOpen && active.OutputRevision != status.OutputRevision)
         {

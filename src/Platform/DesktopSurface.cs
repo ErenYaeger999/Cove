@@ -44,7 +44,7 @@ internal sealed unsafe class DesktopSurface : IDisposable
     private readonly Bitmap frame;
     private readonly Graphics graphics;
     private NativeWindow? header;
-    private bool initialized;
+    private bool initialized, gameHidden;
     internal Size Size { get; }
 
     internal DesktopSurface(Size size)
@@ -97,7 +97,10 @@ internal sealed unsafe class DesktopSurface : IDisposable
     internal void Present(nint handle, Scene scene, Rectangle region, Point screen, bool passHeader)
     {
         var full = new Rectangle(Point.Empty, Size);
-        region = initialized ? Rectangle.Intersect(region, full) : full;
+        // Clear the whole interactive surface once, including any popup that
+        // was fading out. Media and application updates cannot bring it back.
+        if (gameHidden && scene.GameActive) return;
+        region = initialized && gameHidden == scene.GameActive ? Rectangle.Intersect(region, full) : full;
         if (region.Width <= 0 || region.Height <= 0) return;
         var strip = new Rectangle(0, 0, Size.Width, (int)Math.Ceiling(Scene.HeaderHeight * scene.Scale));
         bool repaintHeader = region.IntersectsWith(strip);
@@ -106,13 +109,13 @@ internal sealed unsafe class DesktopSurface : IDisposable
         if (repaintHeader) region = Rectangle.Union(region, strip);
         scene.Paint(graphics, region);
         graphics.Flush(System.Drawing.Drawing2D.FlushIntention.Sync);
-        if (repaintHeader && scene.State.MenuBar)
+        if (repaintHeader && scene.HeaderVisible)
         {
             ShowHeader(handle, screen, strip.Size);
             scene.PaintHeaderHits(graphics, strip, passHeader);
             graphics.Flush(System.Drawing.Drawing2D.FlushIntention.Sync);
         }
-        else if (!scene.State.MenuBar && header != null)
+        else if (!scene.HeaderVisible && header != null)
         {
             header.DestroyHandle();
             header = null;
@@ -134,6 +137,7 @@ internal sealed unsafe class DesktopSurface : IDisposable
         if (!UpdateLayeredWindowIndirect(handle, ref info))
             throw new Win32Exception(Marshal.GetLastWin32Error());
         initialized = true;
+        gameHidden = scene.GameActive;
     }
 
     public void Dispose()

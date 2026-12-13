@@ -18,11 +18,14 @@ internal sealed partial class PreviewWindow
     [DllImport("user32")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32")] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int w, int h, uint flags);
     private readonly DockRevealTrigger trigger = new();
+    private readonly GameDetector games = new();
     private DesktopVisibility occlusion;
     private bool inDialog;
     private bool pendingPaint;
     private Rectangle topDamage, dockDamage, contentDamage;
     private bool IsDesktop => isDesktop;
+    internal bool GameActive => scene.GameActive;
+    internal bool GameOn(Rectangle monitor) => GameActive && display == monitor;
     internal bool Presented => layer != null && !stopping && !IsDisposed && Visible;
 
     internal PreviewWindow(DesktopSession session, DesktopOptions options, Rectangle display, Rectangle area) : this()
@@ -76,12 +79,12 @@ internal sealed partial class PreviewWindow
 
     internal void OpenFromTray(Command cmd)
     {
-        if (stopping || !Ready) return;
+        if (stopping || !Ready || GameActive) return;
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         if (!Visible) Show();
         if (IsDesktop)
         {
-            scene.RevealDock(!occlusion.FullScreen, 1);
+            scene.RevealDock(!occlusion.SuppressDock, 1);
             TopMost = true;
         }
         Activate();
@@ -181,7 +184,7 @@ internal sealed partial class PreviewWindow
     // targets over a restored window's caption buttons, without hiding them.
     private bool UpdateHeaderAccess(Point p)
     {
-        bool near = scene.State.MenuBar && scene.HeaderDirty.Contains(p);
+        bool near = scene.HeaderVisible && scene.HeaderDirty.Contains(p);
         bool pass = near && GetAsyncKeyState(0x10) < 0 && !Capture;
         if (passHeader != pass)
         {
@@ -201,39 +204,66 @@ internal sealed partial class PreviewWindow
         long now = Environment.TickCount64;
         bool refresh = !pointerOnly || now >= nextGeometry;
         int height = (int)Math.Ceiling(Scene.HeaderHeight * scene.Scale);
-        var current = refresh ? DesktopVisibility.Read(display, Bounds, dock, height, occlusion) : occlusion;
+        var previous = occlusion;
+        var current = refresh ? DesktopVisibility.Read(display, Bounds, dock, height, previous, games) : previous;
         if (refresh) nextGeometry = now + 430;
+        occlusion = current;
+        bool gameChanged = previous.Game != current.Game;
+        scene.GameActive = current.Game;
         var p = PointToClient(Cursor.Position);
-        CheckTrayDismissal(p);
+        if (!current.Game) CheckTrayDismissal(p);
         bool hold = scene.HasPanel || DockInteractionActive || inDialog || Capture;
         bool auto = scene.Options.DockAutoHide;
-        bool dockVisible = trigger.Visible(now, auto, current.FullScreen, hold, p, ClientSize, dock, scene.Scale);
+        bool dockVisible = trigger.Visible(now, auto, current.SuppressDock, hold, p, ClientSize, dock, scene.Scale);
         bool nearHeader = UpdateHeaderAccess(p);
-        if (current.FullScreen)
+        if (current.SuppressDock && (initial || !previous.SuppressDock || gameChanged))
         {
-            if (!occlusion.FullScreen || initial)
+            DismissDockInteraction();
+            if (scene.HasPanel && (current.Game || !scene.FromTop))
             {
-                DismissDockInteraction();
-                if (scene.HasPanel && !scene.FromTop) { Run(Command.Close); scene.State.Reveal.Snap(); scene.State.Advance(0); }
-                scene.State.Leave();
-                Invalidate();
+                Run(Command.Close);
+                scene.State.Reveal.Snap();
+                scene.State.Advance(0);
             }
+            scene.State.Leave();
+            Invalidate();
         }
-        bool wasFull = occlusion.FullScreen;
-        occlusion = current;
         if (!dockVisible && scene.State.Tracking) scene.State.Leave();
         bool changed = (scene.DockReveal.Target == 1) != dockVisible;
-        scene.RevealDock(dockVisible, current.FullScreen || initial ? 1 : 0);
-        if (changed || wasFull != current.FullScreen)
+        scene.RevealDock(dockVisible, current.SuppressDock || initial || gameChanged ? 1 : 0);
+        if (gameChanged)
+        {
+            if (current.Game)
+            {
+                trayMenuRequest++;
+                trayWithoutFocus = trayDragging = draggingVolume = false;
+                trayPressed = null;
+                if (Capture) Capture = false;
+                HighlightHeader(Command.None);
+                hint.Hide(this);
+            }
+            else
+            {
+                scene.RefreshDate();
+                RefreshStatus();
+            }
+            ArmMinute();
+            // Submit one transparent frame and drop out of the topmost band.
+            // Retain our AppBars so switching focus never resizes the game.
+            if (!initial) PresentDesktop(ClientRectangle);
+            SetWindowPos(Handle, current.Game ? 1 : -1, 0, 0, 0, 0, 0x213);
+        }
+        else if (changed || previous.FullScreen != current.FullScreen)
         {
             Invalidate(scene.HeaderDirty);
             Invalidate(scene.DockDirty);
         }
         // Reassert once on a transition, without stealing keyboard focus or
         // fighting a full-screen application on every timer tick.
-        if (wasFull != current.FullScreen && (scene.State.MenuBar || !current.FullScreen))
+        if (!current.Game && !gameChanged && previous.FullScreen != current.FullScreen &&
+            (scene.HeaderVisible || !current.FullScreen))
             SetWindowPos(Handle, -1, 0, 0, 0, 0, 0x213);
-        int interval = trayWithoutFocus ? 40 : nearHeader ? 70 : current.FullScreen ? 900 : auto ? 65 : 550;
+        int interval = trayWithoutFocus ? 40 : nearHeader ? 70 : current.SuppressDock ? 900 : auto ? 65 : 550;
         if (revealTimer.Interval != interval) revealTimer.Interval = interval;
     }
 

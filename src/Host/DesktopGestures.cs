@@ -86,7 +86,7 @@ internal sealed partial class DesktopSession
             if (!target.Contains(point)) continue;
             bool blocked = initial || GesturesBlocked() || ShellGestures.Busy;
             if (!corner.Sample(point, target, now, blocked)) return;
-            if (DesktopVisibility.BlocksCorner(screen.Display)) return;
+            if (windows.Exists(view => view.GameOn(screen.Display)) || DesktopVisibility.BlocksCorner(screen.Display)) return;
             if (ShellGestures.TaskView() == false) Warning("Windows 暂时无法打开任务视图。");
             return;
         }

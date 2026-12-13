@@ -80,9 +80,66 @@ internal static class DesktopChecks
         }
     }
 
+    private static void CheckGames()
+    {
+        bool Game(string? exe = null, string name = "", bool registered = false, bool full = true,
+            bool foreground = true, bool exclusive = false) =>
+            GameDetector.Matches(exe, name, registered, full, foreground, exclusive);
+        Check(Game(registered: true, full: false) && !Game(registered: true, full: false, foreground: false),
+            "windowed game must yield when another app takes focus");
+        Check(Game(registered: true, foreground: false) && !Game(exclusive: true, foreground: false),
+            "secondary monitor must use its own game identity");
+        Check(Game(exclusive: true) && !Game(exclusive: true, full: false),
+            "exclusive signal leaked to a windowed application");
+        Check(Game(name: "UnityWndClass") && Game(name: "UnrealWindow") &&
+            Game(@"D:\Steam\SteamApps\common\Demo\demo.exe") && Game(@"C:\XboxGames\Demo\Content\Demo.exe") &&
+            Game(@"D:\Demo-Win64-Shipping.exe"), "unregistered fullscreen games");
+        Check(!Game(@"D:\Steam\steam.exe") && !Game(@"D:\SteamApps\common\Editor\tool.exe", full: false) &&
+            !Game(@"C:\Video\player.exe") && !Game(@"C:\Browser\chrome.exe", "Chrome_WidgetWin_1") && !Game(),
+            "fullscreen alone must not hide the header");
+
+        var active = new DesktopVisibility(false, false, false, Game: true);
+        var trigger = new DockRevealTrigger();
+        var dock = new Rectangle(150, 918, 700, 76);
+        bool Visible(int time, bool auto, bool hold, bool playing = true) => trigger.Visible(time, auto,
+            playing && active.SuppressDock, hold, new Point(500, 999), new Size(1000, 1000), dock, 1);
+        Check(!Visible(0, false, true) && !Visible(200, true, true) && !Visible(500, true, false),
+            "game allowed Dock to appear on pointer dwell or hold");
+        Check(!Visible(550, true, false, false) && Visible(700, true, false, false) &&
+            Visible(710, false, false, false), "Dock settings not restored after game");
+
+        using var scene = new Scene();
+        var prefs = new DesktopOptions { Desktop = true, MenuBar = true, Animate = false };
+        scene.ApplyOptions(prefs);
+        scene.SetBackground(new Bitmap(1200, 800, Glass.Argb), 1.25f, true);
+        var icon = new Point((int)(scene.State.Center(0) * scene.Scale), (int)(scene.State.DockY * scene.Scale));
+        var logo = new Point(42, 15);
+        using var image = scene.Snapshot();
+        using var graphics = Graphics.FromImage(image);
+        Check(scene.Hit(icon) == Command.Icons && scene.Hit(logo) == Command.About, "initial game test targets");
+        scene.Act(Command.Network);
+        scene.GameActive = true;
+        scene.Paint(graphics, new Rectangle(Point.Empty, image.Size));
+        scene.PaintHeaderHits(graphics, scene.HeaderDirty, false);
+        Check(!scene.HeaderVisible && scene.Hit(logo) == Command.None && scene.Hit(icon) == Command.None &&
+            image.GetPixel(logo.X, logo.Y).A == 0 && image.GetPixel(600, 725).A == 0 &&
+            image.GetPixel(scene.PopupSurface.Left + 40, scene.PopupSurface.Top + 40).A == 0,
+            "game retained visible pixels or click targets");
+        scene.Act(Command.Close);
+        scene.GameActive = false;
+        scene.Paint(graphics, new Rectangle(Point.Empty, image.Size));
+        Check(scene.HeaderVisible && scene.Options == prefs && scene.Hit(icon) == Command.Icons &&
+            image.GetPixel(logo.X, logo.Y).A != 0 && image.GetPixel(600, 725).A != 0, "game exit lost desktop");
+        scene.ApplyOptions(prefs with { MenuBar = false });
+        scene.GameActive = true;
+        scene.GameActive = false;
+        Check(!scene.HeaderVisible, "leaving game re-enabled a disabled header");
+    }
+
     internal static void Run()
     {
         CheckVisibility();
+        CheckGames();
         CheckDockGeometry();
         CheckEdges();
         CheckMaintenance();

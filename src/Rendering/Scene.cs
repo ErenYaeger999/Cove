@@ -6,6 +6,10 @@ namespace Cove;
 
 internal sealed partial class Scene : IDisposable
 {
+    // Temporary, per display. Never change the saved MenuBar preference for a game.
+    internal bool GameActive { get; set; }
+    internal bool HeaderVisible => State.MenuBar && !GameActive;
+
     internal readonly Interaction State = new();
     internal float Scale { get; private set; }
     internal const float HeaderHeight = 35;
@@ -239,6 +243,12 @@ internal sealed partial class Scene : IDisposable
             g.CompositingMode = CompositingMode.SourceOver;
         }
         else g.DrawImageUnscaled(Wall, 0, 0);
+        if (GameActive)
+        {
+            // The all-transparent frame also releases the layered window's hit targets.
+            g.Restore(original);
+            return;
+        }
         Setup(g);
         if (State.MenuBar && dirty.Top < 36 * Scale)
         {

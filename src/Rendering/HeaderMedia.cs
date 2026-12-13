@@ -15,7 +15,7 @@ internal sealed partial class Scene
         g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
         using var empty = new SolidBrush(Color.FromArgb(0, 0, 0, 0));
         g.FillRectangle(empty, strip);
-        if (!passThrough && State.MenuBar)
+        if (!passThrough && HeaderVisible)
         {
             using var target = new SolidBrush(Color.FromArgb(1, 0, 0, 0));
             void Mark(float left, float right)

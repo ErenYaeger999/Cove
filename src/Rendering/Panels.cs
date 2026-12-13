@@ -115,6 +115,7 @@ internal sealed partial class Scene
 
     internal Command Hit(Point pixel)
     {
+        if (GameActive) return Command.None;
         float x = pixel.X / Scale, y = pixel.Y / Scale;
         if (State.MenuBar && y >= 0 && y < HeaderHeight)
         {

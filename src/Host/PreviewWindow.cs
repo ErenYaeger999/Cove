@@ -35,7 +35,7 @@ internal sealed partial class PreviewWindow : Form
         {
             minute.Stop();
             if (scene.RefreshDate()) Redraw(ClientRectangle);
-            else if (scene.State.MenuBar) Redraw(new Rectangle(0, 0, ClientSize.Width, (int)(scene.Scale * 36)));
+            else if (scene.HeaderVisible) Redraw(new Rectangle(0, 0, ClientSize.Width, (int)(scene.Scale * 36)));
             ArmMinute();
         };
         resize.Tick += (_, _) => { resize.Stop(); Reload(); feed?.Request(true); RefreshStatus(); };
@@ -45,9 +45,9 @@ internal sealed partial class PreviewWindow : Form
     {
         minute.Stop();
         statusPoll.Enabled = status != null && !Suspended &&
-            (scene.State.MenuBar || (scene.State.Panel == Pane.Controls && scene.State.Reveal.Target == 1));
+            (scene.HeaderVisible || (scene.State.Panel == Pane.Controls && scene.State.Reveal.Target == 1));
         if (Suspended) return;
-        int interval = scene.State.MenuBar ? 60000 : 86_400_000;
+        int interval = scene.HeaderVisible ? 60000 : 86_400_000;
         minute.Interval = interval + 20 - (int)(DateTime.Now.TimeOfDay.TotalMilliseconds % interval);
         minute.Start();
     }
@@ -201,7 +201,7 @@ internal sealed partial class PreviewWindow : Form
     {
         base.OnMouseMove(e);
         if (!Ready || Suspended) return;
-        if (IsDesktop && e.Y < scene.HeaderDirty.Height && scene.State.MenuBar)
+        if (IsDesktop && e.Y < scene.HeaderDirty.Height && scene.HeaderVisible)
             UpdateHeaderAccess(e.Location);
         if (draggingVolume)
         {

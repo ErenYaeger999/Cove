@@ -252,7 +252,8 @@ internal sealed partial class DesktopSession : ApplicationContext
     private void Open(Command command)
     {
         if (command == Command.Tray && SystemTray == null) command = Command.Desktop;
-        var owner = windows.FirstOrDefault(w => w.Bounds.Contains(Cursor.Position)) ?? windows.FirstOrDefault();
+        var owner = windows.FirstOrDefault(w => !w.GameActive && w.Bounds.Contains(Cursor.Position))
+            ?? windows.FirstOrDefault(w => !w.GameActive);
         owner?.OpenFromTray(command);
     }
 

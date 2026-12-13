@@ -104,7 +104,7 @@ internal sealed partial class PreviewWindow
         var old = scene.MediaDamage;
         scene.SetHeaderTrack(track);
         if (ControlsOpen) UpdateQuick(scene.Details with { Track = track });
-        if (!Ready || Suspended || !scene.State.MenuBar) return;
+        if (!Ready || Suspended || !scene.HeaderVisible) return;
         var changed = Rectangle.Union(old, scene.MediaDamage);
         var pointer = PointToClient(Cursor.Position);
         if (changed.Contains(pointer)) HighlightHeader(scene.Hit(pointer), refresh: true);
