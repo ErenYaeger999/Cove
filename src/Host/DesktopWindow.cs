@@ -193,7 +193,19 @@ internal sealed partial class PreviewWindow
         if (!IsDesktop) return;
         EvaluateVisibility(true);
         revealTimer.Start();
-        PresentDesktop(ClientRectangle);
+    }
+
+    private static void RaiseDesktop(nint window) => SetWindowPos(window, -1, 0, 0, 0, 0, 0x213);
+
+    internal static void PresentDesktopTransition(nint window, bool game, Action present)
+    {
+        // Recreate the owned header and position the backdrop only after the
+        // still click-through host is topmost. Raising it later can leave the
+        // header below Explorer's desktop while its buttons remain clickable.
+        if (!game) RaiseDesktop(window);
+        present();
+        // Entering a game is the reverse: clear the surface before lowering it.
+        if (game) SetWindowPos(window, 1, 0, 0, 0, 0, 0x213); // HWND_BOTTOM
     }
 
     // The blank part always passes through. Shift also releases the hit
@@ -265,21 +277,18 @@ internal sealed partial class PreviewWindow
                 RefreshStatus();
             }
             ArmMinute();
-            // Submit one transparent frame and drop out of the topmost band.
-            // Retain our AppBars so switching focus never resizes the game.
-            if (!initial) PresentDesktop(ClientRectangle);
-            SetWindowPos(Handle, current.Game ? 1 : -1, 0, 0, 0, 0, 0x213);
         }
+        if (initial || gameChanged)
+            PresentDesktopTransition(Handle, current.Game, () => PresentDesktop(ClientRectangle));
         else if (changed || previous.FullScreen != current.FullScreen)
         {
+            // Only reassert on a transition, never on every timer tick.
+            if (!current.Game && previous.FullScreen != current.FullScreen &&
+                (scene.HeaderVisible || !current.FullScreen))
+                RaiseDesktop(Handle);
             Invalidate(scene.HeaderDirty);
             Invalidate(scene.DockDirty);
         }
-        // Reassert once on a transition, without stealing keyboard focus or
-        // fighting a full-screen application on every timer tick.
-        if (!current.Game && !gameChanged && previous.FullScreen != current.FullScreen &&
-            (scene.HeaderVisible || !current.FullScreen))
-            SetWindowPos(Handle, -1, 0, 0, 0, 0, 0x213);
         int interval = trayWithoutFocus ? 40 : nearHeader ? 70 : current.SuppressDock ? 900 : auto ? 65 : 550;
         if (revealTimer.Interval != interval) revealTimer.Interval = interval;
     }

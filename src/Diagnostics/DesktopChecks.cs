@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace Cove;
 
@@ -157,10 +158,52 @@ internal static class DesktopChecks
         scene.Paint(graphics, new Rectangle(Point.Empty, image.Size));
         Check(scene.HeaderVisible && scene.Options == prefs && scene.Hit(icon) == Command.DockPower &&
             image.GetPixel(logo.X, logo.Y).A != 0 && image.GetPixel(600, 725).A != 0, "game exit lost desktop");
+        CheckHeaderLayers(scene);
         scene.ApplyOptions(prefs with { MenuBar = false });
         scene.GameActive = true;
         scene.GameActive = false;
         Check(!scene.HeaderVisible, "leaving game re-enabled a disabled header");
+    }
+
+    [DllImport("user32")] private static extern uint GetWindowLongW(nint window, int index);
+    [DllImport("user32")] private static extern nint GetWindow(nint window, uint command);
+    [DllImport("user32", CharSet = CharSet.Unicode)] private static extern nint FindWindowExW(nint parent, nint after, string? type, string caption);
+
+    private static void CheckHeaderLayers(Scene scene)
+    {
+        // Only our own off-screen layered windows. Never send Win+D in --test.
+        var host = new NativeWindow();
+        var size = scene.Wall.Size;
+        var origin = new Point(SystemInformation.VirtualScreen.Left - size.Width - 64, 0);
+        host.CreateHandle(new CreateParams
+        {
+            Style = unchecked((int)0x80000000), ExStyle = 0x80800A8, // topmost, layered, no input
+            X = origin.X, Y = origin.Y, Width = size.Width, Height = size.Height
+        });
+        try
+        {
+            using var surface = new DesktopSurface(size);
+            static bool Topmost(nint window) => (GetWindowLongW(window, -20) & 8) != 0;
+            nint Header()
+            {
+                nint window = 0;
+                while ((window = FindWindowExW(0, window, null, "Cove Header")) != 0)
+                    if (GetWindow(window, 4) == host.Handle) return window; // GW_OWNER
+                return 0;
+            }
+            void Switch(bool game)
+            {
+                scene.GameActive = game;
+                PreviewWindow.PresentDesktopTransition(host.Handle, game, () =>
+                    surface.Present(host.Handle, scene, new Rectangle(Point.Empty, size), origin, false));
+                Check(Topmost(host.Handle) == !game, "desktop host in wrong Z-order band");
+                Check(game ? Header() == 0 : Topmost(Header()), "header left behind the desktop after game exit");
+            }
+            Switch(false);
+            Switch(true);
+            Switch(false);
+        }
+        finally { host.DestroyHandle(); }
     }
 
     internal static void Run()
@@ -305,7 +348,7 @@ internal static class DesktopChecks
         finally { stop.Cancel(); await listener; }
     }
 
-    [System.Runtime.InteropServices.DllImport("user32", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    [DllImport("user32", CharSet = CharSet.Unicode)]
     private static extern nint FindWindowW(string? className, string title);
 
     private static void CheckAppBarRouting()
