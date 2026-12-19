@@ -14,7 +14,7 @@ use windows::{
     },
     core::{Interface, Result},
 };
-use windows_numerics::{Vector2, Vector3};
+use windows_numerics::Vector2;
 
 pub struct Composition {
     compositor: Compositor,
@@ -60,45 +60,67 @@ impl Drop for Composition {
         }
     }
 }
-struct Band {
-    sprite: SpriteVisual,
-    shape: CompositionRoundedRectangleGeometry,
-}
-impl Band {
-    fn new(c: &Compositor, root: &ContainerVisual, brush: &CompositionBrush) -> Result<Self> {
-        let shape = c.CreateRoundedRectangleGeometry()?;
-        let sprite = c.CreateSpriteVisual()?;
-        sprite.SetBrush(brush)?;
-        sprite.SetClip(&c.CreateGeometricClipWithGeometry(&shape)?)?;
-        root.Children()?.InsertAtTop(&sprite)?;
-        Ok(Self { sprite, shape })
-    }
-    fn update(&self, w: f32, h: f32, r: f32, inset: f32, alpha: f32) -> Result<()> {
-        self.sprite.SetOpacity(alpha)?;
-        if alpha == 0. {
-            return Ok(());
-        }
-        let size = Vector2 {
-            X: w - inset * 2.,
-            Y: h - inset * 2.,
+// A single live effect samples the desktop. Only the alpha ramp is rendered
+// to a surface. Stretch its central pixel and retain the four circular corners.
+fn lens_mask(c: &Compositor, radius: f32, depth: f32) -> Result<CompositionNineGridBrush> {
+    let inset = radius.round().max(1.);
+    let side = 2. * inset + 1.;
+    let size = Vector2 { X: side, Y: side };
+    let gradient = c.CreateRadialGradientBrush()?;
+    gradient.SetEllipseCenter(Vector2 { X: 0.5, Y: 0.5 })?;
+    gradient.SetEllipseRadius(Vector2 { X: 0.5, Y: 0.5 })?;
+    let stops = gradient.ColorStops()?;
+    for (offset, opacity) in lens_stops(side * 0.5, depth) {
+        let color = windows::UI::Color {
+            A: opacity,
+            R: 255,
+            G: 255,
+            B: 255,
         };
-        self.shape.SetSize(size)?;
-        self.shape.SetCornerRadius(Vector2 {
-            X: r - inset,
-            Y: r - inset,
-        })?;
-        self.sprite.SetSize(size)?;
-        self.sprite.SetOffset(Vector3 {
-            X: inset,
-            Y: inset,
-            Z: 0.,
-        })
+        stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(offset, color)?)?;
     }
+    let disk = c.CreateSpriteVisual()?;
+    disk.SetSize(size)?;
+    disk.SetBrush(&gradient)?;
+    let surface = c.CreateVisualSurface()?;
+    surface.SetSourceSize(size)?;
+    surface.SetSourceVisual(&disk)?;
+    let mask = c.CreateNineGridBrush()?;
+    mask.SetSource(&c.CreateSurfaceBrushWithSurface(&surface)?)?;
+    mask.SetInsets(inset)?;
+    Ok(mask)
 }
+
+fn lens_stops(radius: f32, depth: f32) -> [(f32, u8); 10] {
+    let fraction = (depth / radius).min(0.95);
+    std::array::from_fn(|i| {
+        if i == 0 {
+            return (0., 255);
+        }
+        let t = (i - 1) as f32 / 8.;
+        let offset = 1. - (1. - t) * fraction;
+        let smooth = t * t * (3. - 2. * t);
+        (offset, (255. - 242. * smooth).round() as u8)
+    })
+}
+
+fn liquid(
+    c: &Compositor,
+    base: &CompositionBrush,
+    radius: f32,
+    depth: f32,
+) -> Result<CompositionBrush> {
+    let brush = c.CreateMaskBrush()?;
+    brush.SetSource(base)?;
+    brush.SetMask(&lens_mask(c, radius, depth)?)?;
+    brush.cast()
+}
+
 pub struct Backdrop {
     target: DesktopWindowTarget,
-    root: ContainerVisual,
-    bands: Vec<Band>,
+    root: SpriteVisual,
+    base: CompositionBrush,
+    shape: CompositionRoundedRectangleGeometry,
     window: Native,
     last: Option<(i32, i32, i32, Finish, bool)>,
     opacity: f32,
@@ -136,16 +158,15 @@ impl Backdrop {
         let target = unsafe { interop.CreateDesktopWindowTarget(WinHwnd(window.0), false)? };
         let host = c.CreateHostBackdropBrush()?;
         let brush = super::tint::chroma(c, &host).or_else(|_| host.cast::<CompositionBrush>())?;
-        let root = c.CreateContainerVisual()?;
-        root.SetClip(&c.CreateInsetClip()?)?;
+        let root = c.CreateSpriteVisual()?;
+        let shape = c.CreateRoundedRectangleGeometry()?;
+        root.SetClip(&c.CreateGeometricClipWithGeometry(&shape)?)?;
         target.SetRoot(&root)?;
-        let bands = (0..5)
-            .map(|_| Band::new(c, &root, &brush))
-            .collect::<Result<_>>()?;
         Ok(Self {
             target,
             root,
-            bands,
+            shape,
+            base: brush,
             window,
             last: None,
             opacity: 1.,
@@ -166,27 +187,25 @@ impl Backdrop {
         if self.last == Some(key) {
             return Ok(());
         }
-        let w = b.w() as f32;
-        let h = b.h() as f32;
-        self.root.SetSize(Vector2 { X: w, Y: h })?;
-        // Gradually transition from the sharp rim to the frosted body. Each band
-        // contributes only the remaining alpha needed for the desired coverage.
-        let coverage = if finish == Finish::Liquid {
-            [0.16, 0.33, 0.58, 0.82, 1.]
-        } else {
-            [1.; 5]
+        let size = Vector2 {
+            X: b.w() as f32,
+            Y: b.h() as f32,
         };
-        let mut used = 0.;
-        for (i, band) in self.bands.iter().enumerate() {
-            let inset = [0., 1.7, 3.3, 5.4, 8.0][i] * k * if panel { 1.32 } else { 1. };
-            let alpha = if used >= 1. {
-                0.
-            } else {
-                (coverage[i] - used) / (1. - used)
-            };
-            band.update(w, h, radius, inset, alpha)?;
-            used = coverage[i];
-        }
+        self.root.SetSize(size)?;
+        self.shape.SetSize(size)?;
+        self.shape.SetCornerRadius(Vector2 {
+            X: radius,
+            Y: radius,
+        })?;
+        let depth = if panel { 13.5 } else { 9.5 } * k;
+        // Older composition drivers can decline this brush combination.
+        // Retain the rounded host blur in that case.
+        let brush = if finish == Finish::Liquid && radius > 0. {
+            liquid(&self.root.Compositor()?, &self.base, radius, depth).ok()
+        } else {
+            None
+        };
+        self.root.SetBrush(brush.as_ref().unwrap_or(&self.base))?;
         self.last = Some(key);
         Ok(())
     }
@@ -245,6 +264,21 @@ impl Drop for Backdrop {
 mod tests {
     use super::*;
     #[test]
+    fn coverage_falls_smoothly_towards_the_rim() {
+        for k in [1., 1.25, 1.5, 2., 3.] {
+            for (r, d) in [(26., 9.5), (28., 13.5)] {
+                let stops = lens_stops(r * k, d * k);
+                assert_eq!(stops[0], (0., 255));
+                assert_eq!(stops[9], (1., 13));
+                assert!(
+                    stops
+                        .windows(2)
+                        .all(|p| p[0].0 < p[1].0 && p[0].1 >= p[1].1)
+                );
+            }
+        }
+    }
+    #[test]
     fn composition_attaches_to_a_hidden_host() {
         let _com = Apartment::init(true).unwrap();
         let comp = Composition::new().unwrap();
@@ -261,6 +295,18 @@ mod tests {
         ] {
             blur.arrange(Bounds::new(0, 0, 720, 140), 46., 1.5, finish, panel)
                 .unwrap();
+            let mask = blur.root.Brush().unwrap().cast::<CompositionMaskBrush>();
+            assert_eq!(mask.is_ok(), finish == Finish::Liquid);
+            if let Ok(brush) = mask {
+                let grid = brush
+                    .Mask()
+                    .unwrap()
+                    .cast::<CompositionNineGridBrush>()
+                    .unwrap();
+                assert_eq!(grid.LeftInset().unwrap(), 46.);
+                assert_eq!(grid.TopInset().unwrap(), 46.);
+                assert!(!grid.IsCenterHollow().unwrap());
+            }
         }
         assert_eq!(unsafe { IsWindowVisible(blur.window.0) }, 0);
     }

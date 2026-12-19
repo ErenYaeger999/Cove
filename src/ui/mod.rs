@@ -187,7 +187,7 @@ pub enum Action {
     Close,
     Menu,
     Settings,
-    Power,
+    StartMenu,
     Bin,
     DockSpace,
     Pane(Pane),
@@ -376,7 +376,7 @@ impl Scene {
     }
     pub fn slot(&self, i: usize, s: &Shared) -> Action {
         if i == 0 {
-            Action::Power
+            Action::StartMenu
         } else if i == self.dock.count - 1 {
             Action::Bin
         } else if i == self.dock.settings() {

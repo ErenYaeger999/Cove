@@ -5,7 +5,7 @@ use crate::{
     os::image::Image,
 };
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::HashMap,
     io,
     mem::size_of,
@@ -154,6 +154,7 @@ pub struct Canvas {
     factory: ID2D1Factory,
     write: IDWriteFactory,
     brush: ID2D1SolidColorBrush,
+    sheen: OnceCell<Option<ID2D1RadialGradientBrush>>,
     fonts: RefCell<HashMap<FontKey, IDWriteTextFormat>>,
     cache: RefCell<HashMap<(usize, u8), Cached>>,
     serial: u64,
@@ -192,6 +193,7 @@ impl Canvas {
                 factory,
                 write,
                 brush,
+                sheen: OnceCell::new(),
                 fonts: RefCell::default(),
                 cache: RefCell::default(),
                 serial: 0,
@@ -263,6 +265,51 @@ impl Canvas {
         unsafe {
             self.target
                 .DrawRoundedRectangle(&rounded(r, radius), self.ink(c), width, None)
+        }
+    }
+    // Move one cached light over the rounded outline. The same brush spans
+    // adjacent sides when the pointer reaches a corner.
+    pub fn rim_light(&self, r: Rect, radius: f32, point: Point, span: f32) {
+        unsafe {
+            let Some(brush) = self.sheen.get_or_init(|| {
+                let stops = [(0., 255), (0.18, 230), (0.48, 112), (0.76, 30), (1., 0)].map(
+                    |(position, a)| D2D1_GRADIENT_STOP {
+                        position,
+                        color: color(alpha(WHITE, a), 1.),
+                    },
+                );
+                let colors = self
+                    .target
+                    .CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+                    .ok()?;
+                self.target
+                    .CreateRadialGradientBrush(
+                        &D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                            center: v(point.x, point.y),
+                            gradientOriginOffset: v(0., 0.),
+                            radiusX: span,
+                            radiusY: 64.,
+                        },
+                        None,
+                        &colors,
+                    )
+                    .ok()
+            }) else {
+                return;
+            };
+            brush.SetCenter(v(point.x, point.y));
+            brush.SetRadiusX(span);
+            self.push_clip(rect(point.x - span, point.y - 64., span * 2., 128.));
+            for (inset, width, strength) in [(2.55, 3.9, 0.15), (0.88, 1.06, 0.86)] {
+                brush.SetOpacity(strength * self.opacity.get());
+                self.target.DrawRoundedRectangle(
+                    &rounded(r.inset(inset), radius - inset),
+                    brush,
+                    width,
+                    None,
+                );
+            }
+            self.pop_clip();
         }
     }
     pub fn line(&self, x: f32, y: f32, xx: f32, yy: f32, width: f32, c: Color) {

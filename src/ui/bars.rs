@@ -339,7 +339,7 @@ impl Scene {
         self.glass
             .plate(c, r, self.material(s, r, glass::Kind::Dock, blur));
         if s.options.animate && s.options.finish() == Finish::Liquid {
-            glass::glint(c, r, r.h * 0.4, self.pointer);
+            glass::glint(c, r, glass::radius(glass::Kind::Dock, r.h), self.pointer);
         }
         let cy = r.mid().y;
         for x in [
@@ -362,9 +362,9 @@ impl Scene {
             let action = self.slot(i, s);
             let (mut running, mut active) = (false, false);
             let name = match action {
-                Action::Power => {
+                Action::StartMenu => {
                     windows_logo(c, tile);
-                    "电源与锁屏".to_string()
+                    "开始菜单".to_string()
                 }
                 Action::Settings => {
                     settings(c, tile);

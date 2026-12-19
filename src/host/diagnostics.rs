@@ -72,6 +72,15 @@ impl Cove {
             self.views[0].drop_target.is_some(),
             "OLE registration failed",
         )?;
+        let first = self.views[0].scene.dock.tile(0).mid();
+        require(
+            self.views[0].scene.hit(first, &self.s) == Action::StartMenu,
+            "Windows button does not target Start",
+        )?;
+        self.synthetic_click(Action::Menu)?;
+        require(self.menu.is_some(), "header menu missing")?;
+        self.synthetic_click(Action::StartMenu)?;
+        require(self.empty(), "Windows button opened a Cove menu")?;
         self.notice(Notice::Media(Some(ui::sample::music())));
         self.paint()?;
         let area = self.views[0]
@@ -251,6 +260,7 @@ impl Cove {
         Ok(
             json!({"passed":true,"version":env!("CARGO_PKG_VERSION"),"frames":self.frames,"compositionAvailable":self.comp.is_some(),
             "effectsEnabled":self.effects,"inputMasks":true,"mediaRemoved":true,"settings":true,"fullscreen":true,"autoHide":true,
+            "startButton":true,"headerMenu":true,
             "oleDrop":true,"preview":true,"taskbarClaimed":self.lease.running()}),
         )
     }
@@ -402,6 +412,54 @@ mod tests {
     use windows_sys::Win32::System::Threading::{
         CreateEventW, EVENT_MODIFY_STATE, OpenEventW, SetEvent, WaitForSingleObject,
     };
+
+    #[test]
+    #[ignore = "opens the real Windows Start menu in the current desktop session"]
+    fn native_start_menu_from_dock() {
+        let _ole = files::Ole::new().unwrap();
+        let _com = Apartment::init(true).unwrap();
+        pump::register().unwrap();
+        let mut s = ui::sample::demo();
+        s.options.desktop = true;
+        s.options.animate = false;
+        let mut c = Cove::new(s, PathBuf::new(), true, true, false).unwrap();
+        let scene = &c.views[0].scene;
+        let center = scene.dock.tile(0).mid();
+        let cmd = scene.hit(center, &c.s);
+        assert_eq!(cmd, Action::StartMenu);
+        use windows::Win32::{
+            System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+            UI::Shell::{AppVisibility, IAppVisibility},
+        };
+        let app: IAppVisibility =
+            unsafe { CoCreateInstance(&AppVisibility, None, CLSCTX_INPROC_SERVER) }.unwrap();
+        let launcher = || unsafe { app.IsLauncherVisible() }.unwrap().as_bool();
+        assert!(
+            !launcher(),
+            "close the existing Start menu before this test"
+        );
+        // The shell can give SearchHost the focus while Start is open.
+        // Check the launcher's actual visibility, not the foreground process.
+        let toggle = |c: &mut Cove, expected: bool| {
+            assert!(!c.views[0].scene.blocked);
+            let p = c.at(0, center);
+            c.smoke = false;
+            c.action(0, cmd, p);
+            c.smoke = true;
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(4) {
+                pump::wait(&[], 20).unwrap();
+                c.receive().unwrap();
+                if launcher() == expected && start.elapsed() >= Duration::from_millis(320) {
+                    assert!(c.empty());
+                    return;
+                }
+            }
+            panic!("Windows launcher visibility did not become {expected}");
+        };
+        toggle(&mut c, true);
+        toggle(&mut c, false);
+    }
 
     // A separate process is necessary: production correctly excludes its own
     // HWNDs. This fixture cannot activate, move the cursor or appear in Alt+Tab.

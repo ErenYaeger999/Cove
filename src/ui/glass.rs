@@ -107,6 +107,7 @@ pub struct Glass {
     warm: Option<Warming>,
 }
 pub const MARGIN: f32 = 22.;
+pub const LIGHT_REACH: f32 = 106.;
 pub fn radius(kind: Kind, h: f32) -> f32 {
     match kind {
         Kind::Dock => h * 0.405,
@@ -118,6 +119,9 @@ fn gaussian(x: f32) -> f32 {
 }
 fn mix(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
+}
+fn smooth(t: f32) -> f32 {
+    t * t * (3. - 2. * t)
 }
 fn noise(x: i32, y: i32) -> f32 {
     // Interleaved gradient noise, locked to the glass. No temporal shimmer.
@@ -223,7 +227,7 @@ fn build(key: Key, wall: Option<&Image>) -> Image {
     let popup = key.kind == Kind::Panel;
     let liquid = key.finish == Finish::Liquid;
     let solid = key.finish == Finish::Solid;
-    let bevel = if popup { 16. } else { 11.5 };
+    let bevel = if popup { 13.5 } else { 9.5 };
     let bg = wall.filter(|_| !solid).map(|img| Blur::new(img, key));
     // The long broad highlight is separable. Evaluate it once per column,
     // and the top/bottom tint once per scanline. Avoid evaluating a Gaussian
@@ -231,22 +235,28 @@ fn build(key: Key, wall: Option<&Image>) -> Image {
     let columns = (-pad..key.w as i32 + pad)
         .map(|x| {
             let px = (x as f32 + 0.5) / k;
-            (x, px, 0.037 * gaussian((px / w - 0.21) / 0.28))
+            let u = px / w;
+            let sky = gaussian((u - 0.16) / 0.24);
+            let bounce = gaussian((u - 0.87) / 0.19);
+            (x, px, sky, bounce)
         })
         .collect::<Vec<_>>();
     for y in -pad..key.h as i32 + pad {
         let py = (y as f32 + 0.5) / k;
         let vertical = (py / h).clamp(0., 1.);
-        let top = 0.105 * (1. - vertical).powi(3);
-        let bottom = 0.055 * vertical.powi(4);
-        for &(x, px, highlight) in &columns {
+        let top = (1. - vertical).powi(3);
+        let bottom = vertical.powi(4);
+        for &(x, px, sky, bounce) in &columns {
             let (d, nx, ny) = edge(px, py, w, h, r);
             let coverage = (d * k + 0.5).clamp(0., 1.);
             let mut p = Pixel::default();
             if coverage < 1. {
                 let depth = (d + ny * 4.2).min(0.);
-                let cast =
-                    0.145 * gaussian(depth / 9.) + 0.145 * gaussian((d + ny * 1.7).min(0.) / 2.3);
+                let cast = if liquid {
+                    0.12 * gaussian(depth / 10.) + 0.18 * gaussian((d + ny * 1.1).min(0.) / 1.55)
+                } else {
+                    0.145 * gaussian(depth / 9.) + 0.145 * gaussian((d + ny * 1.7).min(0.) / 2.3)
+                };
                 p.over(10., 23., 59., cast * (1. - coverage));
             }
             if coverage > 0. {
@@ -256,14 +266,14 @@ fn build(key: Key, wall: Option<&Image>) -> Image {
                 if let (Some(map), Some(img)) = (&bg, wall) {
                     // A rounded shoulder with zero slope where it joins the flat centre.
                     let bend = if liquid {
-                        (1. - t).powi(2) * (1. + 1.9 * t) * bevel * 1.32 * k
+                        (1. - t).powi(2) * (1. + 0.9 * t) * bevel * 1.48 * k
                     } else {
                         0.
                     };
                     let sx = (x + key.x) as f32 - nx * bend;
                     let sy = (y + key.y) as f32 - ny * bend;
                     let blur = if liquid {
-                        mix(1.8, if popup { 12. } else { 7. }, t)
+                        mix(1., if popup { 14. } else { 8. }, smooth(t))
                     } else {
                         17.
                     };
@@ -298,38 +308,49 @@ fn build(key: Key, wall: Option<&Image>) -> Image {
                     (Finish::Frost, false, true) => 0.57,
                     (Finish::Frost, true, false) => 0.94,
                     (Finish::Frost, false, false) => 0.84,
-                    (Finish::Liquid, true, true) => 0.48,
-                    (Finish::Liquid, false, true) => 0.125,
+                    (Finish::Liquid, true, true) => mix(0.13, 0.55, smooth(t)),
+                    (Finish::Liquid, false, true) => mix(0.035, 0.085, smooth(t)),
                     (Finish::Liquid, true, false) => 0.91,
                     (Finish::Liquid, false, false) => 0.68,
                 };
                 let grain = noise(x + pad, y + pad) * if liquid { 1.6 } else { 3.4 };
                 body.over(238. + grain, 243. + grain, 253. + grain, tint);
-                if !solid {
-                    body.white(top + highlight);
-                    body.over(67., 95., 166., bottom);
+                if liquid {
+                    body.white(top * (0.045 + 0.09 * sky) + 0.014 * sky);
+                    body.over(55., 71., 109., 0.046 * bottom);
+                } else if !solid {
+                    body.white(0.105 * top + 0.037 * sky);
+                    body.over(67., 95., 166., 0.055 * bottom);
                 }
                 if liquid && t < 1. {
                     let front = light.max(0.);
                     let back = (-light).max(0.);
                     let corner = 2. * (nx * ny).abs();
-                    let lens = (1. - t).powi(2);
+                    // Reflection is strongest at grazing angles. Vary the two
+                    // lights along the edge so the centre doesn't get a white frame.
+                    let key_light = front * (0.41 + 0.59 * sky);
+                    let reflected = back * (0.36 + 0.64 * bounce);
                     body.over(
-                        18.,
-                        35.,
-                        82.,
-                        (0.10 + 0.18 * back + 0.07 * corner) * gaussian((d - 2.55) / 1.85),
+                        17.,
+                        26.,
+                        55.,
+                        (0.09 + 0.12 * back + 0.08 * corner) * gaussian((d - 2.15) / 1.4),
                     );
-                    body.white((0.075 + 0.15 * front + 0.11 * back) * gaussian((t - 0.47) / 0.24));
-                    body.over(175., 220., 255., 0.19 * corner * lens);
+                    // The focused light on the inside of the lower shoulder
+                    // opposes the bright top highlight. Keep the midsection clear.
+                    let focus = gaussian((t - (0.46 - 0.10 * back)) / 0.225);
+                    body.over(
+                        202.,
+                        235.,
+                        255.,
+                        (0.035 + 0.16 * reflected + 0.15 * corner) * focus,
+                    );
+                    body.white((0.045 * key_light + 0.13 * reflected + 0.18 * corner) * focus);
                     body.white(
-                        (0.15 + 0.52 * front + 0.15 * back + 0.14 * corner)
-                            * gaussian((d - 0.88) / 0.69),
+                        (0.14 + 0.68 * key_light + 0.32 * reflected + 0.23 * corner)
+                            * gaussian((d - 0.88) / 0.66),
                     );
-                    // An up-light on the lower lip and a soft dark outer hairline
-                    // keep the boundary legible over both white windows and black video.
-                    body.white((0.18 + 0.28 * back) * gaussian((d - 1.80) / 0.44));
-                    body.over(29., 40., 75., 0.27 * gaussian(d / 0.42));
+                    body.over(20., 32., 66., 0.24 * gaussian(d / 0.39));
                 } else if d < 1.4 {
                     body.white((0.32 + 0.19 * light) * gaussian((d - 0.65) / 0.64));
                 }
@@ -445,54 +466,13 @@ impl Glass {
     }
 }
 pub fn glint(c: &Canvas, r: Rect, radius: f32, p: Point) {
-    if !r.inset(-64.).contains(p) {
+    let span = (r.w * 0.31).clamp(46., LIGHT_REACH);
+    if !r.inset(-span.max(64.)).contains(p) {
         return;
     }
-    for bottom in [false, true] {
-        let y = if bottom {
-            r.bottom() - 1.65
-        } else {
-            r.y + 0.65
-        };
-        let a = (210. * gaussian((p.y - y) / 53.)) as u8;
-        if a < 5 {
-            continue;
-        }
-        let span = (r.w * 0.29).clamp(32., 88.);
-        let left = (p.x - span).max(r.x + radius * 0.86);
-        let right = (p.x + span).min(r.right() - radius * 0.86);
-        if right - left < 1. {
-            continue;
-        }
-        let stops = [
-            (0., alpha(WHITE, 0)),
-            (0.5, alpha(WHITE, a)),
-            (1., alpha(WHITE, 0)),
-        ];
-        c.gradient(
-            rect(left, y, right - left, 1.15),
-            0.5,
-            (left, y),
-            (right, y),
-            &stops,
-        );
-        let glow = [
-            (0., alpha(WHITE, 0)),
-            (0.5, alpha(WHITE, a / 4)),
-            (1., alpha(WHITE, 0)),
-        ];
-        c.gradient(
-            rect(
-                left,
-                if bottom { y - 3.1 } else { y + 0.4 },
-                right - left,
-                3.6,
-            ),
-            1.8,
-            (left, y),
-            (right, y),
-            &glow,
-        );
+    let (d, _, _) = edge(p.x - r.x, p.y - r.y, r.w, r.h, radius);
+    if d.abs() < span.max(64.) {
+        c.rim_light(r, radius, p, span)
     }
 }
 pub fn inset(c: &Canvas, r: Rect, rad: f32, liquid: bool, hover: bool) {
@@ -530,6 +510,44 @@ pub fn inset(c: &Canvas, r: Rect, rad: f32, liquid: bool, hover: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pointer_light_tracks_the_corner_and_leaves_the_rest_clear() {
+        let _com = crate::os::Apartment::init(true).unwrap();
+        let mut canvas = Canvas::new(400, 120, 1.).unwrap();
+        let area = rect(20., 20., 360., 76.);
+        let mut paint = |point: Point| {
+            canvas.begin(Point::default());
+            glint(&canvas, area, 28., point);
+            canvas.end().unwrap();
+            canvas.snapshot()
+        };
+        let left = paint(Point { x: 29., y: 29. });
+        assert!(left.pixel(28, 28)[3] > 90);
+        assert!(left.pixel(20, 48)[3] > 60);
+        assert!(left.pixel(48, 20)[3] > 60);
+        assert_eq!(left.pixel(20, 20), [0; 4]);
+        assert_eq!(left.pixel(48, 48), [0; 4]);
+        assert_eq!(left.pixel(370, 28), [0; 4]);
+        let right = paint(Point { x: 371., y: 29. });
+        assert_eq!(right.pixel(28, 28), [0; 4]);
+        assert!(right.pixel(371, 28)[3] > 90);
+        assert!(paint(Point::OUT).data.iter().all(|b| *b == 0));
+    }
+
+    #[test]
+    fn keep_text_panels_and_the_effects_fallback_legible() {
+        let center = |kind, finish, native| {
+            let r = rect(0., 0., 164., 76.);
+            let img = Recipe::new(1.25, r, kind, finish, None, native).texture();
+            img.pixel(img.width as i32 / 2, img.height as i32 / 2)[3]
+        };
+        assert!(center(Kind::Dock, Finish::Liquid, true) < 40);
+        assert!(center(Kind::Panel, Finish::Liquid, true) > 132);
+        assert!(center(Kind::Dock, Finish::Liquid, false) > 170);
+        assert!(center(Kind::Panel, Finish::Liquid, false) > 230);
+        assert_eq!(center(Kind::Panel, Finish::Solid, true), 255);
+    }
+
     #[test]
     fn premultiplied_even_at_corners() {
         for k in [1., 1.25, 1.5, 2.] {

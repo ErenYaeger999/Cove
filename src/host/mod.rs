@@ -415,4 +415,4 @@ pub fn launch(mode: &str) -> ResultBox<i32> {
     }
     Ok(app.run(&handles)?)
 }
-pub(crate) use menu::render_power;
+pub(crate) use menu::render_header_menu;

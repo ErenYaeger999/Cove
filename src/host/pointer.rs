@@ -172,7 +172,7 @@ impl Cove {
                         true,
                     )
                 }
-            } else {
+            } else if hit != Action::StartMenu || !press.double {
                 self.action(i, hit, p)
             }
         }
@@ -420,6 +420,7 @@ impl Cove {
                 );
                 v.dirty = ALL;
             }
+            VK_RETURN | VK_SPACE if focus == Action::StartMenu && m.l & (1 << 30) != 0 => (),
             VK_RETURN | VK_SPACE if focus != Action::None => self.action(i, focus, p),
             _ => (),
         }
@@ -587,7 +588,7 @@ impl Cove {
                     }
                 }
                 if opt.animate && opt.finish() == Finish::Liquid {
-                    let pad = before.plate().inset(-64.);
+                    let pad = before.plate().inset(-ui::glass::LIGHT_REACH);
                     if pad.contains(at) || pad.contains(v.scene.pointer) {
                         v.dirty |= BODY
                     }

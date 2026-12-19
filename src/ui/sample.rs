@@ -166,7 +166,7 @@ pub fn render(
         ("solid", Pane::Controls),
         ("no-media", Pane::Controls),
         ("power-menu", Pane::None),
-        ("dock-power", Pane::None),
+        ("start", Pane::None),
     ]
     .into_iter()
     .enumerate()
@@ -187,11 +187,11 @@ pub fn render(
         view.show(pane, &s, false);
         view.dock.leave();
         view.pointer = Point::OUT;
-        if matches!(i, 1 | 2 | 10) {
-            let index = if i == 10 {
-                view.dock.settings()
-            } else {
-                view.dock.count / 2
+        if matches!(name, "start" | "hover" | "controls" | "settings") {
+            let index = match name {
+                "start" => 0,
+                "settings" => view.dock.settings(),
+                _ => view.dock.count / 2,
             };
             let p = Point {
                 x: view.dock.center(index),
@@ -204,8 +204,8 @@ pub fn render(
         view.advance(1., &s.options);
         c.begin(Point::default());
         view.draw(&c, &s, Layer::Preview, false);
-        if matches!(name, "power-menu" | "dock-power") {
-            crate::host::render_power(&c, name == "power-menu")
+        if name == "power-menu" {
+            crate::host::render_header_menu(&c)
         }
         c.end()?;
         c.png(&dir.join(format!("{name}.png")))?;

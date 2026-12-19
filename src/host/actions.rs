@@ -50,21 +50,22 @@ impl Cove {
         let list = List::settings(&self.s, &self.order, !shell::hidden(&self.dir).is_empty());
         self.popup(i, p, list, p.y > self.views[i].area.bottom - 170, keyboard)
     }
-    fn power_menu(&mut self, i: usize, top: bool) {
-        let v = &self.views[i];
-        let d = v.scene.dock;
-        let anchor = if top {
-            Point { x: 20., y: 35. }
-        } else {
-            Point {
-                x: d.center(0),
-                y: d.plate().y.min(d.tile(0).y),
-            }
-        };
-        let keyboard = d.keyboard;
-        let p = self.at(i, anchor);
+    fn header_menu(&mut self, i: usize) {
+        let keyboard = self.views[i].scene.dock.keyboard;
+        let p = self.at(i, Point { x: 20., y: 35. });
         self.close(i);
-        self.popup(i, p, List::power(top), !top, keyboard);
+        self.popup(i, p, List::header(), false, keyboard);
+    }
+    fn start_menu(&mut self, i: usize) {
+        self.close_all();
+        // Windows routes SC_TASKLIST to the system Start menu. Queue the
+        // command on our window so the Dock can release capture first.
+        if !self.smoke
+            && unsafe { PostMessageW(self.views[i].main(), WM_SYSCOMMAND, SC_TASKLIST as usize, 0) }
+                == 0
+        {
+            self.warn("无法打开 Windows 开始菜单。")
+        }
     }
     pub(super) fn tray_menu(&mut self, i: usize, p: POINT, key: Option<&str>) {
         let item = key.and_then(|k| self.s.tray.iter().find(|v| v.key == k));
@@ -148,7 +149,6 @@ impl Cove {
                 }
             }
             Action::Pane(Pane::Tray) => self.tray_menu(i, p, None),
-            Action::Power => self.power_menu(i, false),
             Action::None if self.views[i].scene.pane == Pane::Tray => self.tray_menu(i, p, None),
             Action::Status(tile) => self.open_url(tile.spec().2),
             _ => self.settings_menu(i, p, keyboard),
@@ -538,12 +538,12 @@ impl Cove {
         match action {
             Action::None | Action::DockSpace => self.close(i),
             Action::Close => self.close(i),
-            Action::Menu => self.power_menu(i, true),
+            Action::Menu => self.header_menu(i),
             Action::Settings => {
                 let page = self.views[i].scene.last_settings;
                 self.reveal(i, page, true)
             }
-            Action::Power => self.power_menu(i, false),
+            Action::StartMenu => self.start_menu(i),
             Action::Bin => self.open_url("shell:RecycleBinFolder"),
             Action::Pane(pane) => self.reveal(i, pane, true),
             Action::Tab(pane) => {

@@ -88,17 +88,15 @@ impl List {
         self.add(&app.name, '\u{e71d}', choice);
         self.rows.last_mut().unwrap().picture = s.icons.get(&app.key).cloned();
     }
-    pub fn power(header: bool) -> Self {
+    pub fn header() -> Self {
         let mut menu = Self::default();
-        if header {
-            menu.add("桌面设置", '\u{e713}', Choice::Run(Action::Settings));
-            menu.add(
-                "关于 Cove",
-                '\u{e946}',
-                Choice::Run(Action::Pane(Pane::About)),
-            );
-            menu.divider();
-        }
+        menu.add("桌面设置", '\u{e713}', Choice::Run(Action::Settings));
+        menu.add(
+            "关于 Cove",
+            '\u{e946}',
+            Choice::Run(Action::Pane(Pane::About)),
+        );
+        menu.divider();
         for (action, icon) in [
             (Power::Lock, '\u{e72e}'),
             (Power::SignOut, '\u{f3b1}'),
@@ -175,7 +173,6 @@ impl List {
                 Choice::Run(Action::Toggle(Switch::HideTaskbar)),
             );
         }
-        m.add("电源与锁屏", '\u{e7e8}', Choice::Run(Action::Power));
         m.add("退出 Cove", '\u{e8bb}', Choice::Run(Action::Exit));
         m
     }
@@ -725,19 +722,29 @@ impl Popup {
         let _ = self.paint();
     }
 }
-pub fn render_power(c: &Canvas, header: bool) {
-    let list = List::power(header);
+pub fn render_header_menu(c: &Canvas) {
+    let list = List::header();
     let hits = list.layout(580., 0);
     let h = hits.last().map_or(0., |v| v.1.bottom() + 6.);
-    let y = if header {
-        42.
-    } else {
-        c.height as f32 / c.scale - h - 104.
-    };
-    let x = if header {
-        14.
-    } else {
-        (c.width as f32 / c.scale * 0.5 - 425.).max(14.)
-    };
-    list.draw(c, rect(x, y, list.width(), h), &hits, None, false);
+    list.draw(c, rect(14., 42., list.width(), h), &hits, None, false);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn power_commands_stay_in_the_header_only() {
+        let top = List::header();
+        let settings = List::settings(&ui::sample::demo(), &Order::default(), false);
+        for action in [Power::Lock, Power::SignOut, Power::Restart, Power::Shutdown] {
+            let contains = |list: &List| {
+                list.rows
+                    .iter()
+                    .any(|row| matches!(row.choice, Some(Choice::Power(p)) if p == action))
+            };
+            assert!(contains(&top));
+            assert!(!contains(&settings));
+        }
+    }
 }
