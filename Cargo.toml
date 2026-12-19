@@ -1,0 +1,61 @@
+[package]
+name = "cove"
+version = "0.7.0-preview.1"
+edition = "2024"
+rust-version = "1.88"
+description = "Cove · Windows 11 桌面、程序坞与快捷设置"
+publish = false
+
+[[bin]]
+name = "Cove"
+path = "src/main.rs"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+png = "0.18"
+quick-xml = "0.38"
+windows-collections = "0.3"
+windows-numerics = "0.3"
+windows-core = "0.62"
+windows = { version = "0.62", features = [
+    "Devices_Radios", "Devices_Bluetooth", "Devices_Enumeration", "Foundation_Collections",
+    "Media_Control", "Networking_Connectivity", "Storage_Streams", "System",
+    "UI_Composition_Desktop", "UI_ViewManagement", "Win32_Foundation",
+    "Win32_Graphics_Direct2D_Common", "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging",
+    "Win32_Media_Audio_Endpoints", "Win32_System_Com_StructuredStorage",
+    "Win32_System_Ole", "Win32_System_SystemServices", "Win32_System_Variant", "Win32_System_WinRT_Composition",
+    "Graphics_Effects", "Win32_System_WinRT_Graphics_Direct2D",
+    "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_Rpc", "Win32_System_Wmi", "Win32_UI_Accessibility", "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_WinRT",
+] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Devices_Display", "Win32_Foundation",
+    "Win32_Globalization", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi",
+    "Win32_Networking_WinHttp", "Win32_Security",
+    "Win32_Storage_Packaging_Appx", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_DataExchange",
+    "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Memory",
+    "Win32_System_Pipes", "Win32_System_Power", "Win32_System_Registry",
+    "Win32_System_RemoteDesktop", "Win32_System_Shutdown", "Win32_System_SystemInformation",
+    "Win32_System_Threading", "Win32_System_WindowsProgramming",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Shell_Common", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# The resource sampler is an independent, developer-only command.
+[[example]]
+name = "resources"
+path = "tools/resources.rs"
+
+[dev-dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_System_Time", "Win32_System_ProcessStatus", "Win32_System_Performance"
+] }

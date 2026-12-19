@@ -8,8 +8,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$exe = Join-Path $root '.local/app/Cove.exe'
+$exe = Join-Path $root '.local/rust-app/Cove.exe'
 if (-not (Test-Path -LiteralPath $exe)) { throw 'Build the app first with .\build.ps1 -Test -Publish.' }
+& "$root/build.ps1" -Tools | Out-Host
 $folder = Join-Path $root ('.local/bench-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 $null = New-Item -ItemType Directory -Path $folder
 Write-Host "Cove raw measurements in $folder"

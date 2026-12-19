@@ -1,15 +1,23 @@
 # Cove
 
-给 Windows 11 加上玻璃 Dock、常显顶栏和快捷控制中心。沿用你的壁纸和任务栏固定项，支持多屏、窗口预览与媒体控制。
+给 Windows 11 加上玻璃 Dock、顶栏和快捷设置。沿用你的壁纸、任务栏固定项和 Cove 设置。支持多显示器、窗口预览、文件拖放、媒体控制与后台应用。
 
-**[下载安装版 EXE](https://github.com/ErenYaeger999/Cove/releases/download/v0.5.0-preview.3/Cove-Setup-0.5.0-preview.3-win-x64.exe)**　·　[免安装 ZIP](https://github.com/ErenYaeger999/Cove/releases/download/v0.5.0-preview.3/Cove-0.5.0-preview.3-win-x64.zip)　·　[版本说明](https://github.com/ErenYaeger999/Cove/releases/tag/v0.5.0-preview.3)　·　[SHA-256](https://github.com/ErenYaeger999/Cove/releases/download/v0.5.0-preview.3/SHA256SUMS.txt)
+**Rust 预览版 0.7.0-preview.1**　目标平台为 Windows 11 x64。界面、系统集成、任务栏守护进程和诊断逻辑都用 Rust 实现。运行时只需要 `Cove.exe` 和系统组件。此分支尚未公开发布，旧版下载链接不包含这次改动。
 
-适用于 Windows 11 x64。上方下载的是公开预览版 `0.5.0-preview.3`，已包含 .NET 运行环境，安装到当前用户，无需管理员权限。程序尚未签名，Windows 可能提示未知发布者。请确认下载来源和文件校验值。
+![Cove 在窗口预览中的玻璃 Dock、顶栏和快捷设置，使用示例壁纸和虚构的曲目](docs/assets/cove-desktop.png)
 
-**开发版 0.6.0-preview.1** 增加电源菜单和游戏时自动隐藏顶栏与 Dock，修复登录启动和异常关机后任务栏隐藏的问题。以下标注 0.6 的功能尚未包含在上方的公开预览版。
+## 先试用
 
-![Cove 的玻璃 Dock、顶栏和快捷设置示意图](docs/assets/cove-desktop.png)
+如果旧版还在运行，先在新版所在目录运行 `.\Cove.exe --trial`。会打开独立窗口，可以看本机图标、状态和壁纸，试用菜单、排序、材质和动画。关闭窗口即可结束试用。
 
+试用期间不会保存 Cove 偏好、接管任务栏、修改登录启动、切换音频设备或执行电源操作。音量、亮度与媒体控制不会写入系统。打开应用、文件、系统菜单和链接仍会实际生效。要在桌面上使用新版，请先从原版菜单退出，再正常启动新版。普通窗口预览会保存修改，独立试用只在本次窗口有效。
+
+## 这一版的变化
+
+- **图标更干净**　修正部分圆形图标在深色背景下的白边。常规大小和悬停放大共用处理过的图像。回收站读取 Windows 的空桶、满桶两种图标，按实际状态更新。
+- **玻璃更有层次**　液态模式有清透边缘、渐变模糊和随指针移动的反光。预览模式还能看到壁纸边缘的折射。[效果取舍与开源项目调研](docs/rust-research.md)说明两种模式的区别。
+- **按需显示媒体**　没有有效曲目时收起媒体胶囊，不留占位或点击区域。暂停中的曲目保留继续播放入口。
+- **按屏让出全屏**　浏览器、视频、幻灯片和无边框全屏游戏都会收起本屏的顶栏、Dock、预览和弹出层。正常最大化仍能使用 Cove。
 ## 第一次使用
 
 1. 双击下载的 **Cove-Setup**，点「安装」。完成后 Cove 自动打开。以后可在开始菜单搜索 Cove。
@@ -46,20 +54,20 @@
 | 操作 | 交互 |
 | --- | --- |
 | Dock 显隐 | 默认常显，距底边 6 DIP。打开「桌面 → 自动隐藏 Dock」后，把指针停在工作区底边即可唤出。Windows 任务栏常驻时停在它的上沿。全屏时禁止边缘唤出 |
-| 电源与锁屏（0.6） | 点击 Dock 最左侧的 **Windows 图标** 直接打开，也可从顶栏左上角 **Cove ▾** 或托盘菜单进入。锁屏、睡眠和休眠直接执行，注销、重新启动和关机会先确认。不可用的睡眠状态显示为灰色 |
+| 电源与锁屏 | 点击 Dock 最左侧的 **Windows 图标** 直接打开，也可从顶栏左上角 **Cove ▾** 或托盘菜单进入。锁屏、睡眠和休眠直接执行，注销、重新启动和关机会先确认。不可用的睡眠状态显示为灰色 |
 | 设置和退出 | 单击 Dock 右起第二枚蓝紫色图标或 Cove 托盘图标。在「桌面」页切换窗口与桌面模式、多屏、自动隐藏、登录启动和隐藏 Windows 任务栏。右键 Dock 设置图标可直接恢复系统任务栏 |
 | 窗口与分组 | 悬停约 350 毫秒预览，点卡片切换窗口，点卡片右上角的「×」只关闭该窗口。再点前台单窗口应用可最小化。中键请求再开实例 |
 | 应用右键菜单 | 点应用名启动应用。可固定到 Dock、取消固定、切换或关闭窗口。选「显示更多选项」或按 Shift + 右键打开 Windows 原生菜单。键盘选中 Dock 应用后可按 Shift + F10 打开应用菜单 |
 | 排序、合并、文件 | 把应用拖到另一个图标松手调整顺序，停留约 520 毫秒后松手成组。右键可解散或恢复系统顺序。把文件拖到支持的应用图标，可交由该应用打开 |
-| 顶栏媒体 | 在顶栏右侧、输入法图标左边直接切歌、播放或暂停。悬停标题查看曲名与艺人，单击打开快捷设置。不支持的按键置灰，Windows 无当前媒体会话时只显示「媒体」入口 |
-| 顶栏常显 | 开启「显示顶部状态栏」后，鼠标移入、窗口贴顶或最大化都不会收起顶栏。空白处可直接点到下层窗口。按钮挡住标签页时，按住 Shift 移入顶栏即可穿透点击。普通应用全屏时保留顶栏，收起 Dock。独占全屏和其他置顶窗口可能遮住顶栏 |
-| 游戏时自动隐藏（0.6） | 全屏或无边框全屏游戏会停用所在屏幕的顶栏、Dock、弹出面板和右上角触发角。支持 SDL 游戏和常见模拟器。切到副屏时游戏屏仍保持隐藏，切回普通应用后恢复原设置。Windows 已登记的前台窗口化游戏也会触发，英雄联盟大厅和选英雄界面除外。部分未登记的游戏可能无法识别 |
+| 顶栏媒体 | 上一曲、播放或暂停、下一曲。悬停标题查看曲名与艺人，单击进入快捷设置。无标题、已停止、正在切换或明确标记为视频和图片的会话不占位。未声明类型的播放器按标题和播放状态判断 |
+| 顶栏常显 | 开启「显示顶部状态栏」后，窗口贴顶或最大化时仍显示。空白处可直接点到下层，按住 Shift 移入顶栏可穿透按钮 |
+| 全屏与游戏 | 当前屏幕进入全屏后，隐藏上下栏、面板与预览，暂停边缘唤出和热角。退出后恢复原偏好。已登记的前台窗口化游戏仍会触发，英雄联盟大厅和选英雄界面除外。全屏不依赖游戏名单 |
 | 后台应用 | 隐藏 Windows 任务栏后，点顶栏右侧媒体和输入法之间的箭头，或右键 Dock 设置图标选「后台应用」。悬停查看状态，单击、双击、中键和右键交给原应用。点图钉或 Alt + 单击可固定到顶栏，最多 3 个。拖动排序，滚轮翻页 |
 | 快捷设置 | 单击右上角状态图标。可选输出设备、单独调节应用音量和静音、调节当前屏幕亮度、控制当前媒体。用「编辑」从十个入口中选四个，选中已在别处的入口会交换位置 |
 | 外观和壁纸 | 「外观」切换液态、磨砂、纯色。关闭过渡动画可停用随动反光。「壁纸」页可手动选择图片、恢复跟随系统，或进入 Windows 背景设置 |
 | 键盘 | Cove 获焦时，F2 设置、F3 快捷设置、F5 刷新、Ctrl + O 选图。Tab 或方向键移动焦点，回车确认，Esc 收起。没有注册全局搜索热键 |
 
-**调节音量、默认输出、媒体和亮度会实际生效。** 网络连接、蓝牙配对与断开通过系统界面完成。设备电量仅在驱动提供可读数据时显示。默认音频切换依赖 Windows 非公开的 IPolicyConfig 接口，失败时保留声音设置入口。外屏亮度依赖硬件与 DDC/CI 支持。
+**正常运行时调节音量、默认输出、媒体和亮度会实际生效。** 网络连接、蓝牙配对与断开通过系统界面完成。设备电量仅在驱动提供可读数据时显示。默认音频切换依赖 Windows 非公开的 IPolicyConfig 接口，失败时保留声音设置入口。外屏亮度依赖硬件与 DDC/CI 支持。
 
 独立桌面下，Dock 和面板透出实际下层窗口。Windows「设置 → 个性化 → 颜色 → 透明效果」开启且系统允许时，使用系统合成的实时模糊。关闭时使用较浓的半透明底，复杂文字背景可选「磨砂」或「纯色」。Cove 不改系统透明设置，不截取窗口内容。手选壁纸用于窗口预览、设置页缩略图与顶栏字色，不替换系统壁纸。
 
@@ -73,7 +81,7 @@
 
 **只显示 Cove 的 Dock** 时，右键 Dock 的设置图标，选「隐藏 Windows 任务栏」。这个偏好会保存。Windows 任务栏和系统托盘会一起收起。可在同一菜单选「恢复 Windows 任务栏」，也可从程序目录运行 `Cove.exe --restore-taskbar`。切换到窗口预览或退出时会尝试恢复之前的系统状态。只有开启隐藏时才需要额外的守护进程。若两个进程同时终止，可用上述恢复命令处理。
 
-**登录与恢复（0.6）**　开启「登录后启动 Cove」后，可在 Windows「设置 → 应用 → 启动」检查 Cove。登录时，Cove 等待资源管理器就绪，在各屏画面显示后才接管系统任务栏。只隐藏本次会话的窗口，保留 Windows 原有的自动隐藏设置。如果系统仍为原任务栏预留空间，常显 Dock 会复用这部分空间，自动隐藏 Dock 时最大化窗口下方可能仍留有一条空白。
+**登录与恢复**　开启「登录后启动 Cove」后，可在 Windows「设置 → 应用 → 启动」检查 Cove。登录时，Cove 等待资源管理器就绪，在各屏画面显示后才接管系统任务栏。只隐藏本次会话的窗口，保留 Windows 原有的自动隐藏设置。如果系统仍为原任务栏预留空间，常显 Dock 会复用这部分空间，自动隐藏 Dock 时最大化窗口下方可能仍留有一条空白。
 
 **托盘兼容性**　Cove 会在任务栏隐藏稳定后请求应用重新登记图标。可以用 `Cove.exe --tray` 打开面板，右键顶栏箭头可刷新或取消全部固定。部分先启动、以管理员权限运行或未重新登记的应用可能缺失或不响应，可右键顶栏箭头选择「刷新托盘图标」。各屏幕共用 `tray.json` 中的固定项和顺序，图标和状态文字仅在内存中使用。
 
@@ -87,36 +95,21 @@
 
 等 Windows 资源管理器正常运行后再重试。如仍未恢复，请保留 `%LOCALAPPDATA%\Cove\taskbar-*.json` 恢复记录。命令行退出码详见[维护与恢复](docs/versioning.md#维护与恢复)。
 
-## 在本机测到了什么
-
-0.3.0-preview.5 在本机两块 2560 × 1440 屏幕、125% 缩放下测量，顶栏和 Dock 常显，原任务栏隐藏，系统透明效果开启。累计采样 180 秒，主程序和守护进程合计平均私有工作集 **92.26 MiB**，平均占整机 CPU **0.116%**。不含桌面合成进程，无法单独测出 Cove 的 GPU 占用。详见[双屏实测、媒体重绘和动画对比](docs/performance.md)。显示器数量、应用和系统事件都会影响结果。
-
-## 项目文档
-
-- [视觉与交互设计](docs/design.md) 记录尺寸、折射轮廓、悬停让位与壁纸交互。
-- [架构与演进](docs/architecture.md) 说明线程、消息流、缓存所有权及后续真实桌面接入方案。
-- [版本管理与发布](docs/versioning.md) 和[变更记录](CHANGELOG.md) 追踪每个可复现的版本。
-
 ## 从源码构建
 
-需要 Windows 11 x64、.NET 10 SDK。建议使用 64 位 PowerShell 7，基准测试和打包脚本使用 PowerShell 7。SDK 可通过环境变量 `COVE_DOTNET` 指向 `dotnet.exe`，也可在本机 `.local/sdk.txt` 写入其绝对路径。未设置时使用 PATH。构建会按锁文件还原依赖。使用 Windows SDK 10.0.19041.0 目标以接入 WinRT 媒体和设备信息。
+安装 Rust 1.88 以上版本和 Windows 工具链。推荐 x64 MSVC、Visual Studio C++ 构建工具与 Windows SDK（提供链接器和 `rc.exe`）。也支持 x86_64-pc-windows-gnu、MinGW-w64 和 `windres`。自定义资源编译器可通过 `RC` 指定。Windows SDK 和工具链只用于构建。
 
 ```powershell
-pwsh -NoProfile -File .\build.ps1 -Test -Publish
-.\Cove.cmd
-
-# 可单独运行的验证与打包命令
-pwsh -NoProfile -File .\build.ps1 -Render
-pwsh -NoProfile -File .\tools\Benchmark.ps1
-pwsh -NoProfile -STA -File .\tools\Measure-Glass.ps1 -AssemblyPath .\.local\app\Cove.dll
-pwsh -NoProfile -File .\build.ps1 -Package
-pwsh -NoProfile -File .\build.ps1 -Installer
+.\build.ps1 -Test -Publish -Render
+.\Cove.cmd --trial
 ```
 
-生成安装包还需要 [Inno Setup 7](https://jrsoftware.org/isinfo.php) 和其简体中文语言文件。可用环境变量 `COVE_ISCC` 指向 `ISCC.exe`。`-Installer` 会同时生成安装程序、便携包和校验清单。只构建便携包时用 `-Package`。
+- `cargo test --locked` 包含纯逻辑和 Windows 原生集成测试。`-Test` 还会运行发布版的离屏自检，结果在 `.local/rust-check.json`。
+- `-Publish` 输出到 `.local/rust-app/Cove.exe`，与旧项目的 `.local/app` 分开。`-Render` 在 `.local/rust-preview` 生成示例图，使用合成壁纸和示例数据。`-Offline` 适用于工具和依赖已缓存的环境。
+- `.\build.ps1 -Package` 在 `.local/rust-releases` 生成便携 ZIP，自动解压自检。`-Installer` 同时生成中文安装程序，需要带简体中文语言文件的 Inno Setup 7。未签名的本地预览可能触发 Windows 的未知发布者提示。
+- `pwsh -File .\tools\Benchmark.ps1` 可测离屏预览。`-Tools` 构建外部采样器。`--render <目录>` 会把实际壁纸、状态和应用图标画到文件，只供本地排查。请勿直接分享这些文件。
 
-发布输出在 `.local/app/`，便携包与 SHA-256 在 `.local/releases/`。只有显式指定 `-Render` 才会保存九张包含当前壁纸、应用图标和本机状态的本地截图，放在 `.local/preview/`。请在分享截图前检查个人内容。整个 `.local/`、构建中间文件和本机 SDK 路径均不提交到 Git。
-
+更多细节见[架构与配置](docs/architecture.md)、[界面与验收](docs/design.md)、[性能记录](docs/performance.md)、[版本与恢复](docs/versioning.md)和[变更记录](CHANGELOG.md)。
 ## 引用与参考
 
 应用菜单参考 Microsoft 的 [Jump List 最近和常用项目](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-iapplicationdocumentlists)和 [Shell 上下文菜单](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-icontextmenu)。

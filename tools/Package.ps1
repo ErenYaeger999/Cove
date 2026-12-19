@@ -1,11 +1,16 @@
-#requires -Version 7.0
-param([Parameter(Mandatory)][string]$Sdk, [switch]$Installer)
+
+#requires -Version 5.1
+param([Parameter(Mandatory)][string]$Binary, [switch]$Installer)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$props = [xml](Get-Content "$root/Directory.Build.props" -Raw)
-$version = $props.Project.PropertyGroup.Version
+$target = ((& rustc.exe -vV | Select-String '^host: ').Line -replace '^host: ', '').Trim()
+if ($target -notmatch '^x86_64-pc-windows-(msvc|gnu)$') { throw "Unsupported target $target." }
+$metadata = & cargo.exe metadata --locked --format-version 1 --filter-platform $target
+if ($LASTEXITCODE) { throw 'Cargo metadata failed.' }
+$packages = ($metadata | ConvertFrom-Json).packages
+$version = ($packages | Where-Object name -eq 'cove').version
 $name = "Cove-$version-win-x64"
-$folder = Join-Path $root ('.local/releases/' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+$folder = Join-Path $root ('.local/rust-releases/' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 $app = Join-Path $folder $name
 $zip = Join-Path $folder "$name.zip"
 if ($Installer) {
@@ -19,45 +24,54 @@ if ($Installer) {
     if (!$compiler) { throw 'Set COVE_ISCC to the path of Inno Setup 7 ISCC.exe with ChineseSimplified.isl.' }
 }
 $null = New-Item -Type Directory -Path $app
-# Never reuse a developer/test build compiled with a local CodeView path.
-$obj = Join-Path $root ('.local/package-obj/' + (Split-Path $folder -Leaf))
-& $Sdk publish "$root/src/Cove.csproj" -c Release --self-contained true -o $app -p:RestoreLockedMode=true -p:DebugType=None -p:DebugSymbols=false "-p:IntermediateOutputPath=$obj/"
-if ($LASTEXITCODE -ne 0) { throw 'Self-contained publish failed.' }
-$product = (Get-Item "$app/Cove.exe").VersionInfo.ProductVersion
-if ($product.Split('+')[0] -ne $version) { throw 'Unexpected version in the published executable.' }
-$pe = [System.Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead("$app/Cove.dll"))
-try {
-    foreach ($entry in $pe.ReadDebugDirectory()) {
-        if ($entry.Type -in 'CodeView','EmbeddedPortablePdb') { throw 'Debug data found in the packaged Cove.dll.' }
-    }
-} finally { $pe.Dispose() }
 
-# Only the new publish output, the public docs and runtime notices are packaged.
-# Never copy a checkout, preview screenshots, or a previous user's settings.
+# Explicit allowlist. Do not include the checkout, local preview renders or settings.
+$exe = Join-Path $app 'Cove.exe'
+Copy-Item -LiteralPath $Binary -Destination $exe
+$product = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
+if ($product -ne $version) { throw "Unexpected executable version $product." }
 Copy-Item -LiteralPath "$root/README.md","$root/CHANGELOG.md" -Destination $app
-$null = New-Item -Type Directory -Path "$app/docs"
-Get-ChildItem -LiteralPath "$root/docs" -Filter '*.md' -File | Copy-Item -Destination "$app/docs"
 $null = New-Item -Type Directory -Path "$app/docs/assets"
+Get-ChildItem -LiteralPath "$root/docs" -Filter '*.md' -File | Copy-Item -Destination "$app/docs"
 Copy-Item -LiteralPath "$root/docs/assets/cove-desktop.png" -Destination "$app/docs/assets"
-$nuget = (Get-Content "$root/src/obj/project.assets.json" -Raw | ConvertFrom-Json -AsHashtable).packageFolders.Keys
-$frameworks = (Get-Content "$app/Cove.runtimeconfig.json" -Raw | ConvertFrom-Json).runtimeOptions.includedFrameworks
-foreach ($fx in $frameworks) {
-    $relative = $fx.name.ToLowerInvariant() + '.runtime.win-x64/' + $fx.version
-    $pack = $nuget | ForEach-Object { Join-Path $_ $relative } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-    if (-not $pack) { throw "Missing runtime notices for $relative." }
-    $dest = Join-Path $app "notices/$($fx.name)"
-    $null = New-Item -Type Directory -Path $dest
-    Get-ChildItem -LiteralPath $pack -File | Where-Object { $_.Name -match '^(LICENSE|THIRD-PARTY-NOTICES)(\.txt)?$' } |
-        Copy-Item -Destination $dest
-    if (-not (Get-ChildItem -LiteralPath $dest -Filter 'LICENSE*')) { throw "Missing license for $relative." }
-}
 
+$bytes = [IO.File]::ReadAllBytes($exe)
+foreach ($encoding in [Text.Encoding]::UTF8, [Text.Encoding]::Unicode) {
+    $strings = $encoding.GetString($bytes)
+    foreach ($local in $root, $env:USERPROFILE, $env:CARGO_HOME) {
+        if ($local -and $strings.Contains($local)) { throw 'Local path in executable. Check compiler path remapping.' }
+    }
+}
+# Preserve notices of the exact locked crates, including build-time dependencies.
+$index = foreach ($pkg in ($packages | Sort-Object name,version)) {
+    if ($pkg.name -eq 'cove') { continue }
+    $src = Split-Path $pkg.manifest_path
+    $id = "$($pkg.name)-$($pkg.version)"
+    $dest = Join-Path $app "notices/$id"
+    $null = New-Item -Type Directory -Path $dest
+    $notices = Get-ChildItem -LiteralPath $src -File | Where-Object Name -Match '^(LICENSE|LICENCE|COPYING|NOTICE|UNLICENSE)'
+    if (!$notices) { throw "No license found for $id." }
+    $notices | Copy-Item -Destination $dest
+    "$id   $($pkg.license)   https://crates.io/crates/$($pkg.name)/$($pkg.version)"
+}
+$sysroot = & rustc.exe --print sysroot
+$rustdoc = Join-Path $sysroot 'share/doc/rust'
+if (!(Test-Path -LiteralPath "$rustdoc/COPYRIGHT-library.html")) {
+    throw 'Install the Rust toolchain documentation (rustup component add rust-docs) for standard library notices.'
+}
+$null = New-Item -Type Directory -Path "$app/notices/rust/licenses"
+Copy-Item -LiteralPath "$rustdoc/COPYRIGHT-library.html" -Destination "$app/notices/rust"
+Get-ChildItem -LiteralPath "$rustdoc/licenses" -File | Copy-Item -Destination "$app/notices/rust/licenses"
+@((& rustc.exe --version), $target) + $index | Set-Content -LiteralPath "$app/notices/INDEX.txt" -Encoding utf8
+
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory($app,$zip,[IO.Compression.CompressionLevel]::Optimal,$true)
 $sum = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
 Set-Content -LiteralPath "$zip.sha256" -Value "$sum  $name.zip" -Encoding ascii
 $extracted = Join-Path $folder 'verify'
 [IO.Compression.ZipFile]::ExtractToDirectory($zip,$extracted)
 $exe = Join-Path $extracted "$name/Cove.exe"
+if ((Get-FileHash -LiteralPath $exe).Hash -ne (Get-FileHash -LiteralPath $Binary).Hash) { throw 'ZIP binary mismatch.' }
 $check = Start-Process -FilePath $exe -WorkingDirectory $extracted -WindowStyle Hidden -ArgumentList '--test' -Wait -PassThru
 if ($check.ExitCode -ne 0) { throw 'Packaged self-test failed.' }
 Write-Host "Verified $zip"
@@ -65,7 +79,7 @@ Write-Host "Build $product, SHA256 $sum"
 $hashes = @("$sum  $name.zip")
 if ($Installer) {
     $setupName = "Cove-Setup-$version-win-x64"
-    & $compiler /Qp "/DCoveSource=$app" "/DCoveVersion=$version" "/O$folder" "/F$setupName" "$root/tools/Cove.iss"
+    & $compiler /Q "/DCoveSource=$app" "/DCoveVersion=$version" "/O$folder" "/F$setupName" "$root/tools/Cove.iss"
     if ($LASTEXITCODE) { throw 'Installer compilation failed.' }
     $setup = Get-Item -LiteralPath "$folder/$setupName.exe"
     $hashes += (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash + "  $($setup.Name)"
